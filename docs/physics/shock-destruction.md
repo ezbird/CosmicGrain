@@ -17,7 +17,7 @@ CosmicGrain models the SN blast wave using the Sedov-Taylor self-similar solutio
 <div class="cg-equation" markdown="1">
 
 \[
-R(t) = \xi \left(\frac{E t^2}{\rho}\right)^{1/5}, \qquad \xi = 1.033
+R(t) = \xi \left(\frac{E t^2}{\rho}\right)^{1/5}, \qquad \xi = 1.152
 \]
 
 </div>
@@ -94,7 +94,8 @@ For each event:
 | `DustShockAmbientDensity` | Cap on the Sedov ambient density, in \(m_p\,{\rm cm^{-3}}\); default 0.5. Higher gives a smaller shock radius and less destruction. |
 | `DustMinGrainSize` | Grains eroded below this radius are destroyed. |
 
-The evaluation time (0.3 Myr), \(\xi=1.033\), the Bocchio et al. (2014)
+The evaluation time (0.3 Myr), \(\xi=1.152\) (the \(\gamma=5/3\) value; the code used
+the \(\gamma=7/5\) value 1.033 before 2026-12-01), the Bocchio et al. (2014)
 efficiencies, the size factors, and the search-radius limits are hardcoded.
 The event energy is the tranche's SN energy.
 

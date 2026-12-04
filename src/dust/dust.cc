@@ -691,6 +691,13 @@ static constexpr int DTG_COL_LMAX     = 6;     // levels 0..6
 static constexpr double DTG_COL_CELL0 = 0.25;  // target level-0 side, code length units
 static constexpr double DTG_COL_Q     = 16.0;  // cell side <= r / Q
 static constexpr int DTG_COL_SUB      = 2;     // DTG_COL_SUB^2 chords per column
+// A column whose farthest xy corner lies within DTG_COL_INTERIOR r of the
+// centre is sampled by one chord through its middle instead of SUB^2: there
+// the chord length sqrt(r^2 - rho^2) is nearly linear across the column, so
+// the mean of the SUB^2 chords equals the middle one to O((c/r)^2), below
+// 0.1% for c <= r/16.  Only the rim columns, where the sphere boundary cuts
+// through or the chord length curves, need the sub-sampling.  0 disables.
+static constexpr double DTG_COL_INTERIOR = 0.9;
 
 struct dtg_col_rec
 {
@@ -719,6 +726,7 @@ class dtg_columns
   double c[DTG_COL_LMAX + 1];
   double q = DTG_COL_Q;
   int sub  = DTG_COL_SUB;
+  double interior = DTG_COL_INTERIOR;
 
   void init(double c0_target)
   {
@@ -802,12 +810,20 @@ static inline void dtg_col_interval(const dtg_col_data &d, double side, double z
   dust += m2 - m1;
 }
 
-// Collective.  radii[i] > 0 marks grains to estimate; local_DTG[i] receives
-// the clamped ratio (0 where the sphere holds no gas or no dust).
-static double dtg_col_stage_time[5];  // mask, bin + send to homes, fetch, sums, total (this task, last call)
+static double dtg_col_stage_time[5];          // mask, bin + send to homes, fetch, sums, total (this task, last call)
+static double dtg_col_force_interior = -1.0;  // >= 0 overrides grid.interior (self-checks only)
 
-static void estimate_local_dtg_columns(simparticles *Sp, const std::vector<double> &radii, MPI_Comm Communicator,
-                                       std::vector<double> &local_DTG, long long *cells_received)
+struct dtg_query
+{
+  double ctr[3], r;
+  int idx;  // index on the grain's own task
+};
+
+// Collective.  Estimates the ratio for each query (sphere centre, radius) in
+// qs; out[k] receives the clamped ratio (0 where the sphere holds no gas or no
+// dust).  The queries need not belong to particles on this task.
+static void dtg_columns_core(simparticles *Sp, const std::vector<dtg_query> &qs, MPI_Comm Communicator,
+                             std::vector<double> &local_DTG, long long *cells_received)
 {
   const double t_start = MPI_Wtime();
   double t_mark        = t_start;
@@ -824,22 +840,24 @@ static void estimate_local_dtg_columns(simparticles *Sp, const std::vector<doubl
   if(!initialised)
     {
       const char *e_c0 = getenv("CG_DTG_CELL0"), *e_q = getenv("CG_DTG_Q"), *e_s = getenv("CG_DTG_SUB");
+      const char *e_in = getenv("CG_DTG_INTERIOR");
       grid.init(e_c0 && atof(e_c0) > 0 ? atof(e_c0) : DTG_COL_CELL0);
       if(e_q && atof(e_q) > 0)
         grid.q = atof(e_q);
       if(e_s && atoi(e_s) > 0)
         grid.sub = atoi(e_s);
+      if(e_in && atof(e_in) >= 0)
+        grid.interior = atof(e_in);
       initialised = true;
       if(All.ThisTask == 0)
-        printf("[DTG_COL] cell columns: c0=%g code units, levels to %g, Q=%g, %d x %d chords per column\n", grid.c[0],
-               grid.c[DTG_COL_LMAX], grid.q, grid.sub, grid.sub);
+        printf("[DTG_COL] cell columns: c0=%g code units, levels to %g, Q=%g, %d x %d chords per rim column, "
+               "1 inside %g r\n", grid.c[0], grid.c[DTG_COL_LMAX], grid.q, grid.sub, grid.sub, grid.interior);
     }
 
   // Levels in use anywhere (so tasks only bin what someone will ask for).
   int lmax_local = 0, lmax = 0;
-  for(size_t i = 0; i < radii.size(); i++)
-    if(radii[i] > 0.0)
-      lmax_local = std::max(lmax_local, grid.level(radii[i]));
+  for(const dtg_query &q : qs)
+    lmax_local = std::max(lmax_local, grid.level(q.r));
   MPI_Allreduce(&lmax_local, &lmax, 1, MPI_INT, MPI_MAX, Communicator);
 
   // 0. Top-level cells (side c_LMAX) touched by the bounding box of any sphere.
@@ -858,16 +876,14 @@ static void estimate_local_dtg_columns(simparticles *Sp, const std::vector<doubl
   {
     std::vector<long long> mine;
     const double ct = grid.c[DTG_COL_LMAX];
-    for(size_t i = 0; i < radii.size(); i++)
-      if(radii[i] > 0.0)
+    for(const dtg_query &q : qs)
         {
-          double ctr[3];
-          Sp->intpos_to_pos(Sp->P[i].IntPos, ctr);
+          const double *ctr = q.ctr;
           long long lo[3], hi[3];
           for(int k = 0; k < 3; k++)
             {
-              lo[k] = (long long)std::floor((ctr[k] - radii[i]) / ct);
-              hi[k] = (long long)std::floor((ctr[k] + radii[i]) / ct);
+              lo[k] = (long long)std::floor((ctr[k] - q.r) / ct);
+              hi[k] = (long long)std::floor((ctr[k] + q.r) / ct);
             }
           for(long long ix = lo[0]; ix <= hi[0]; ix++)
             for(long long iy = lo[1]; iy <= hi[1]; iy++)
@@ -959,17 +975,14 @@ static void estimate_local_dtg_columns(simparticles *Sp, const std::vector<doubl
   stage(1);
 
   // 2. The z-range this task needs from each column.
-  auto centre = [&](size_t i, double *ctr) { Sp->intpos_to_pos(Sp->P[i].IntPos, ctr); };
   std::unordered_map<long long, std::pair<int, int>> need;
-  for(size_t i = 0; i < radii.size(); i++)
-    if(radii[i] > 0.0)
+  for(const dtg_query &q : qs)
       {
-        double ctr[3];
-        centre(i, ctr);
-        const int L     = grid.level(radii[i]);
-        const int izlo = (int)std::floor((ctr[2] - radii[i]) / grid.c[L]);
-        const int izhi = (int)std::floor((ctr[2] + radii[i]) / grid.c[L]);
-        grid.columns(ctr, radii[i], L, [&](long long cl, long long, long long) {
+        const double *ctr = q.ctr;
+        const int L     = grid.level(q.r);
+        const int izlo = (int)std::floor((ctr[2] - q.r) / grid.c[L]);
+        const int izhi = (int)std::floor((ctr[2] + q.r) / grid.c[L]);
+        grid.columns(ctr, q.r, L, [&](long long cl, long long, long long) {
           auto it = need.find(cl);
           if(it == need.end())
             need.emplace(cl, std::make_pair(izlo, izhi));
@@ -1028,22 +1041,34 @@ static void estimate_local_dtg_columns(simparticles *Sp, const std::vector<doubl
   stage(2);
 
   // 4. Sphere sums from chords through the columns.
-  local_DTG.assign(radii.size(), 0.0);
+  local_DTG.assign(qs.size(), 0.0);
   const int S = grid.sub;
-  for(size_t i = 0; i < radii.size(); i++)
+  for(size_t i = 0; i < qs.size(); i++)
     {
-      if(!(radii[i] > 0.0))
-        continue;
-      double ctr[3], gas = 0.0, dust = 0.0;
-      centre(i, ctr);
-      const double r = radii[i], r2 = r * r;
+      double gas = 0.0, dust = 0.0;
+      const double *ctr = qs[i].ctr;
+      const double r = qs[i].r, r2 = r * r;
       const int L       = grid.level(r);
       const double side = grid.c[L];
+      const double fin       = dtg_col_force_interior >= 0.0 ? dtg_col_force_interior : grid.interior;
+      const double interior2 = fin * fin * r2;
       grid.columns(ctr, r, L, [&](long long cl, long long ix, long long iy) {
         const auto it = have.find(cl);
         if(it == have.end())
           return;
         double g = 0.0, m = 0.0;
+        if(interior2 > 0.0)
+          {
+            const double fx = std::max(std::fabs(ix * side - ctr[0]), std::fabs((ix + 1) * side - ctr[0]));
+            const double fy = std::max(std::fabs(iy * side - ctr[1]), std::fabs((iy + 1) * side - ctr[1]));
+            if(fx * fx + fy * fy <= interior2)
+              {
+                const double dx = (ix + 0.5) * side - ctr[0], dy = (iy + 0.5) * side - ctr[1];
+                const double h  = std::sqrt(r2 - dx * dx - dy * dy);
+                dtg_col_interval(it->second, side, ctr[2] - h, ctr[2] + h, gas, dust);
+                return;
+              }
+          }
         for(int a = 0; a < S; a++)
           {
             const double dx = (ix + (a + 0.5) / S) * side - ctr[0];
@@ -1064,6 +1089,117 @@ static void estimate_local_dtg_columns(simparticles *Sp, const std::vector<doubl
         local_DTG[i] = std::max(1e-6, std::min(0.1, dust / gas));
     }  stage(3);
   dtg_col_stage_time[4] = MPI_Wtime() - t_start;
+}
+
+// Collective.  radii[i] > 0 marks grains to estimate; local_DTG[i] receives
+// the clamped ratio (0 where the sphere holds no gas or no dust).
+//
+// Load balance: grains crowd onto the few tasks that hold the galaxy centre,
+// and every task waits for the slowest at the next collective (at 187 ranks
+// the slowest took 2x the mean).  The queries are therefore dealt out evenly:
+// in the order of task rank and local index, which follows the Peano-Hilbert
+// order of the domain decomposition, query g of G goes to task g * NTask / G.
+// Contiguous blocks keep neighbouring spheres together, so the columns a
+// task fetches are still shared by most of its spheres.  The answers return
+// to the grains' tasks.  Results do not depend on which task computes them.
+// CG_DTG_BALANCE=0 computes every grain on its own task.
+static void estimate_local_dtg_columns(simparticles *Sp, const std::vector<double> &radii, MPI_Comm Communicator,
+                                       std::vector<double> &local_DTG, long long *cells_received)
+{
+  static int balance = -1;
+  if(balance < 0)
+    {
+      const char *e = getenv("CG_DTG_BALANCE");
+      balance       = (e && atoi(e) == 0) ? 0 : 1;
+      if(All.ThisTask == 0)
+        printf("[DTG_COL] query load balancing %s\n", balance ? "on" : "off");
+    }
+  int n_task = 1, this_task = 0;
+  MPI_Comm_size(Communicator, &n_task);
+  MPI_Comm_rank(Communicator, &this_task);
+
+  std::vector<dtg_query> mine;
+  for(size_t i = 0; i < radii.size(); i++)
+    if(radii[i] > 0.0)
+      {
+        dtg_query q;
+        Sp->intpos_to_pos(Sp->P[i].IntPos, q.ctr);
+        q.r   = radii[i];
+        q.idx = (int)i;
+        mine.push_back(q);
+      }
+  local_DTG.assign(radii.size(), 0.0);
+
+  if(!balance)
+    {
+      std::vector<double> out;
+      dtg_columns_core(Sp, mine, Communicator, out, cells_received);
+      for(size_t k = 0; k < mine.size(); k++)
+        local_DTG[mine[k].idx] = out[k];
+      return;
+    }
+
+  long long nmine = (long long)mine.size(), offset = 0, total = 0;
+  MPI_Exscan(&nmine, &offset, 1, MPI_LONG_LONG, MPI_SUM, Communicator);
+  if(this_task == 0)
+    offset = 0;
+  MPI_Allreduce(&nmine, &total, 1, MPI_LONG_LONG, MPI_SUM, Communicator);
+
+  std::vector<std::vector<dtg_query>> send((size_t)n_task);
+  for(long long k = 0; k < nmine; k++)
+    {
+      const int dest = (int)(((offset + k) * (long long)n_task) / std::max(1LL, total));
+      send[std::min(n_task - 1, dest)].push_back(mine[k]);
+    }
+  std::vector<int> source;
+  const std::vector<dtg_query> work = cg_dist::exchange(send, Communicator, &source);
+
+  std::vector<double> out;
+  dtg_columns_core(Sp, work, Communicator, out, cells_received);
+
+  struct dtg_answer
+  {
+    int idx;
+    double dtg;
+  };
+  std::vector<std::vector<dtg_answer>> back((size_t)n_task);
+  for(size_t k = 0; k < work.size(); k++)
+    back[source[k]].push_back(dtg_answer{work[k].idx, out[k]});
+  const std::vector<dtg_answer> answers = cg_dist::exchange(back, Communicator);
+  if((long long)answers.size() != nmine)
+    Terminate("D/G columns: %lld answers for %lld queries", (long long)answers.size(), nmine);
+  for(const dtg_answer &a : answers)
+    local_DTG[a.idx] = a.dtg;
+
+  // Self-check on the first calls: dealing the queries out must not change
+  // any value, since each sphere sums the same column cells wherever it runs.
+  static int balance_verify_remaining = 2;
+  if(balance_verify_remaining > 0)
+    {
+      balance_verify_remaining--;
+      std::vector<double> own;
+      dtg_columns_core(Sp, mine, Communicator, own, nullptr);
+      long long cnt[2] = {0, nmine}, sum[2];
+      int nwork = (int)work.size(), wmin = 0, wmax = 0;
+      double dmax = 0.0, dmax_all = 0.0;
+      for(size_t k = 0; k < mine.size(); k++)
+        if(memcmp(&own[k], &local_DTG[mine[k].idx], sizeof(double)) != 0)
+          {
+            cnt[0]++;
+            const double a = own[k], b = local_DTG[mine[k].idx];
+            dmax = std::max(dmax, (a > 0.0 && b > 0.0) ? std::fabs(a / b - 1.0) : 1.0);
+          }
+      MPI_Reduce(cnt, sum, 2, MPI_LONG_LONG, MPI_SUM, 0, Communicator);
+      MPI_Reduce(&dmax, &dmax_all, 1, MPI_DOUBLE, MPI_MAX, 0, Communicator);
+      int nm = (int)nmine, mmax = 0;
+      MPI_Reduce(&nm, &mmax, 1, MPI_INT, MPI_MAX, 0, Communicator);
+      MPI_Reduce(&nwork, &wmin, 1, MPI_INT, MPI_MIN, 0, Communicator);
+      MPI_Reduce(&nwork, &wmax, 1, MPI_INT, MPI_MAX, 0, Communicator);
+      if(All.ThisTask == 0)
+        printf("[DTG_BALANCE_VERIFY] %lld of %lld values differ from computing on the grains' own tasks "
+               "(max relative difference %.2e); queries per task: own max %d, mean %.0f -> balanced %d-%d\n",
+               sum[0], sum[1], dmax_all, mmax, (double)sum[1] / n_task, wmin, wmax);
+    }
 }
 
 // ── Module-level statistics ───────────────────────────────────────────────────
@@ -1563,7 +1699,7 @@ static double sample_shattering_fragment_radius(double parent_radius_nm,
  * The existing CosmicGrain shattering triggering physics is retained:
  *
  *   1. Turbulent-velocity proxy must exceed the composition-dependent
- *      Jones et al. shattering threshold.
+ *      Jones, Tielens & Hollenbach (1996) shattering threshold.
  *
  *   2. Shattering occurs only in diffuse gas:
  *
@@ -1882,12 +2018,15 @@ if(shat_passed > 0)
     // this gate, shattering stops at a physical, environment-dependent
     // critical size instead (~30 nm in the central galaxy ISM for M = 1).
     //
-    // Shattering threshold (unchanged):
+    // Shattering threshold (Jones, Tielens & Hollenbach 1996, Table 1;
+    // also Hirashita & Yan 2009, Table 2):
     //
-    //   silicate      ~ 1 km/s
-    //   pure carbon   ~ 2 km/s
+    //   silicate      2.7 km/s
+    //   pure carbon   1.2 km/s
     //
     // CarbonMassFraction linearly interpolates between those limits.
+    // Before 2026-12-01 the code used 1 km/s (silicate) to 2 km/s (carbon),
+    // i.e. reversed; Paper I runs and the November 1024^3 grid used that gate.
     //
     // The critical size scales as M^-3, so shattering_mach is the most
     // sensitive choice here.  Hirashita & Aoyama treat M as an adjusting
@@ -1914,7 +2053,7 @@ if(shat_passed > 0)
         sqrt(rho_gr / 3.5);
 
     double v_shatter_kms =
-        1.0 + CF;
+        2.7 * (1.0 - CF) + 1.2 * CF;   // Jones, Tielens & Hollenbach (1996), Table 1
 
     if(!(v_grain_kms >=
          v_shatter_kms))
@@ -2261,9 +2400,12 @@ int erode_dust_grain_thermal(simparticles *Sp, int dust_idx, int nearest_gas_inp
   double a_minus1    = a_cgs / 1e-5;        // units of 0.1 µm
   double rho_cgs     = dust_gas_density_cgs(Sp, nearest_gas_input);
   double rho_minus27 = rho_cgs / 1e-27;
-  // Guard against zero/unphysical gas density
+  // Guard against zero/unphysical gas density: fall back to n_H = 1e-4 cm^-3
+  // (rho = 1.67e-28 g/cm^3, rho_minus27 = 0.167). Before 2026-12-02 this read
+  // 1e-4 / 1e-27 * PROTONMASS / 1e-27 (= 1.67e26, i.e. 1e27 too dense), which
+  // sent tau to the 1 Myr floor whenever the fallback fired.
   if(rho_minus27 <= 0.0 || !isfinite(rho_minus27))
-    rho_minus27 = 1e-4 / 1e-27 * PROTONMASS / 1e-27;  // safe fallback
+    rho_minus27 = 1e-4 * PROTONMASS / 1e-27;
   double tau_base_yr = 0.17e9 * (a_minus1 / rho_minus27) * (pow(T0 / T_gas, omega) + 1.0);
   // ── Species-resolved composition factors ─────────────────────────────────
   // Same 6 eV (silicate) / 4 eV (carbon) binding energies as before, but no
@@ -2429,12 +2571,13 @@ static int destroy_dust_particle_to_gas(simparticles *Sp, int dust_idx,
  * From the self-similar solution (Sedov 1959):
  *   v = (2/5) × ξ^(5/2) × √(E/ρ) × R^(−3/2)
  *
- * where ξ = 1.033 is the Sedov dimensionless constant.
+ * where ξ = 1.152 is the Sedov dimensionless constant for γ = 5/3
+ * (1.033 is the γ = 7/5 value, used before 2026-12-01).
  * Returns velocity in km/s.
  */
 double calculate_sedov_velocity_from_radius(double radius_kpc, double rho_cgs, double energy_erg)
 {
-  const double xi = 1.033;
+  const double xi = 1.152;   // γ = 5/3 (was 1.033, the γ = 7/5 value)
   double R_cm      = radius_kpc * 1000.0 * PARSEC;
   double xi_factor = pow(xi, 2.5);
   double v_cm_s    = (2.0/5.0) * xi_factor * sqrt(energy_erg / rho_cgs) * pow(R_cm, -1.5);
@@ -2958,6 +3101,7 @@ void spawn_dust_particle(simparticles *Sp, double offset_kpc[3], double dust_mas
   // No cached DTG yet: computed on this particle's first dust call.
   Sp->DustP[new_idx].LocalDTG = 0.0f;
   Sp->DustP[new_idx].DTGAge   = 0;
+  Sp->DustP[new_idx].DTGRefRadius = 0.0f;
   Sp->P[new_idx].StellarAge  = All.Time;
   Sp->P[new_idx].Ti_Current  = All.Ti_Current;
   Sp->P[new_idx].TimeBinHydro = 0;  // dust does not participate in SPH hydro
@@ -3952,6 +4096,9 @@ void update_dust_dynamics(simparticles *Sp, double dt, MPI_Comm Communicator)
   // them (e.g. every particle after a restart) does not fall due together.  Unassociated particles have their cache
   // invalidated, since a value from an earlier association may be stale.
   static constexpr int DTG_REFRESH_INTERVAL = 10;
+  // Cell columns (method 1): recompute when the sphere boundary has moved by
+  // DTG_MAX_AGE calls, staggered (see below).
+  static constexpr int DTG_MAX_AGE = 3;
 
   // Cumulative histogram of |DTG_new - DTG_cached| / DTG_cached at scheduled
   // refreshes, i.e. the drift accumulated over DTG_REFRESH_INTERVAL calls.
@@ -3966,13 +4113,65 @@ void update_dust_dynamics(simparticles *Sp, double dt, MPI_Comm Communicator)
   long long n_dtg_refreshed = 0, n_dtg_cached = 0, dtg_queries_sent = 0;
   double t_dtg_start = MPI_Wtime();
   if((All.DustEnableCoagulation || All.DustEnableShattering) && DustLocalDTGMethod == 1) {
-    // Cell columns: every associated grain is estimated on every dust call,
-    // so the DTGAge cache is not used.
+    // Cell columns, each grain recomputed every DTG_MAX_AGE calls, staggered.
+    // Audits at 1024^3 (2026-12-03) showed the sphere value changes from one
+    // call to the next by >10% for 10-40% of grains (superparticles crossing
+    // the sphere edge, SN erosion over kpc), independent of how far the grain
+    // moved: a value reused for one or two calls is about as close to the
+    // fresh one as consecutive fresh values are to each other, with bias
+    // mostly < 0.05 dex.  A displacement criterion did not reduce the error,
+    // so it is off by default.  Reusing for up to 2 calls cuts the D/G time
+    // ~3x at 1024^3.  Grains without a valid value (new dust, first call,
+    // restarts) recompute and take a phase from their index, so later
+    // refreshes do not all fall on the same call.
+    // CG_DTG_MAXAGE=1 recomputes every grain on every call (the pre-12-03
+    // behaviour); CG_DTG_MOVE=f also recomputes grains whose sphere moved by
+    // more than f r; CG_DTG_AUDIT=N compares reused values against a full
+    // recompute every N calls without changing what the grains use.
+    static double move_frac = -1.0;
+    static int max_age = 0, audit_every = 0;
+    if(move_frac < 0.0) {
+      const char *e_m = getenv("CG_DTG_MOVE"), *e_a = getenv("CG_DTG_MAXAGE"), *e_u = getenv("CG_DTG_AUDIT");
+      move_frac   = (e_m && atof(e_m) > 0.0) ? atof(e_m) : 0.0;
+      max_age     = (e_a && atoi(e_a) > 0) ? atoi(e_a) : DTG_MAX_AGE;
+      audit_every = (e_u && atoi(e_u) > 0) ? atoi(e_u) : 0;
+      if(All.ThisTask == 0)
+        printf("[DTG_COL] recompute every %d calls (staggered)%s%s\n", max_age,
+               move_frac > 0.0 ? (std::string(" or when the sphere moved > ") + std::to_string(move_frac) + " r").c_str() : "",
+               audit_every ? " (audit on)" : "");
+    }
+    const bool audit = audit_every > 0 && dust_call_count % audit_every == 0;
+    const double box = All.BoxSize, half_box = 0.5 * All.BoxSize;
     std::vector<double> radius((size_t)Sp->NumPart, 0.0);
+    std::vector<char> reuse((size_t)Sp->NumPart, 0);
+    std::vector<float> moved((size_t)(audit ? Sp->NumPart : 0), 0.0f);  // sphere shift / r, for the audit
     for(int i = 0; i < Sp->NumPart; i++) {
       if(Sp->P[i].getType() != DUST_PARTICLE_TYPE) continue;
-      if(coagulation_radius_by_particle[i] > 0.0) {
-        radius[i] = coagulation_radius_by_particle[i];
+      const double r = coagulation_radius_by_particle[i];
+      if(!(r > 0.0)) continue;
+      const dust_data &dp = Sp->DustP[i];
+      bool keep = max_age > 1 && dp.DTGRefRadius > 0.0f && isfinite(dp.LocalDTG) && dp.LocalDTG > 0.0f &&
+                  dp.DTGAge >= 0 && dp.DTGAge < max_age - 1;
+      if(keep && (move_frac > 0.0 || audit)) {
+        double pos[3], d2 = 0.0;
+        Sp->intpos_to_pos(Sp->P[i].IntPos, pos);
+        for(int k = 0; k < 3; k++) {
+          double d = pos[k] - dp.DTGRefPos[k];
+          if(d > half_box) d -= box;
+          if(d < -half_box) d += box;
+          d2 += d * d;
+        }
+        const double shift = (std::sqrt(d2) + std::fabs(r - dp.DTGRefRadius)) / dp.DTGRefRadius;
+        if(audit) moved[i] = (float)shift;
+        if(move_frac > 0.0) keep = shift < move_frac;
+      }
+      if(keep) {
+        reuse[i] = 1;
+        local_DTG[i] = dp.LocalDTG;
+        n_dtg_cached++;
+        if(audit) radius[i] = r;
+      } else {
+        radius[i] = r;
         n_dtg_refreshed++;
       }
     }
@@ -3980,6 +4179,77 @@ void update_dust_dynamics(simparticles *Sp, double dt, MPI_Comm Communicator)
     TIMER_START(CPU_DUST_DTG);
     estimate_local_dtg_columns(Sp, radius, Communicator, fresh_DTG, &dtg_queries_sent);
     TIMER_STOP(CPU_DUST_DTG);
+
+    if(audit) {
+      // Reused values against a recompute now, and the interior single-chord
+      // sampling against SUB^2 chords everywhere (same call, same masses).
+      std::vector<double> full_DTG;
+      dtg_col_force_interior = 0.0;
+      estimate_local_dtg_columns(Sp, radius, Communicator, full_DTG, nullptr);
+      dtg_col_force_interior = -1.0;
+      double h[2][6] = {{0}}, s[2] = {0, 0}, mx[2] = {0, 0}, age_sum = 0;
+      for(int i = 0; i < Sp->NumPart; i++) {
+        if(!(radius[i] > 0.0) || !(fresh_DTG[i] > 0.0)) continue;
+        const double ref = full_DTG[i] > 0.0 ? full_DTG[i] : fresh_DTG[i];
+        const double rel[2] = {std::fabs(fresh_DTG[i] / ref - 1.0),
+                               reuse[i] ? std::fabs(local_DTG[i] / fresh_DTG[i] - 1.0) : -1.0};
+        for(int k = 0; k < 2; k++) {
+          if(rel[k] < 0.0) continue;
+          h[k][rel[k] < 0.01 ? 0 : rel[k] < 0.03 ? 1 : rel[k] < 0.1 ? 2 : rel[k] < 0.3 ? 3 : 4] += 1;
+          h[k][5] += 1;
+          s[k] += rel[k];
+          mx[k] = std::max(mx[k], rel[k]);
+        }
+        if(reuse[i]) age_sum += Sp->DustP[i].DTGAge + 1;
+      }
+      // Reused error broken down by sphere shift (/r: <0.05, 0.05-0.1, 0.1-0.2, >=0.2) and by age
+      // (1, 2, 3-4, >=5 calls): count, sum |rel|, count > 10%, sum log10(reused/recomputed).
+      double bd[2][4][4] = {{{0}}};
+      for(int i = 0; i < Sp->NumPart; i++) {
+        if(!reuse[i] || !(radius[i] > 0.0) || !(fresh_DTG[i] > 0.0) || !(local_DTG[i] > 0.0)) continue;
+        const double rel = std::fabs(local_DTG[i] / fresh_DTG[i] - 1.0), lg = std::log10(local_DTG[i] / fresh_DTG[i]);
+        const double sh = moved[i];
+        const int age = Sp->DustP[i].DTGAge + 1;
+        const int b[2] = {sh < 0.05 ? 0 : sh < 0.1 ? 1 : sh < 0.2 ? 2 : 3, age <= 1 ? 0 : age == 2 ? 1 : age <= 4 ? 2 : 3};
+        for(int k = 0; k < 2; k++) {
+          bd[k][b[k]][0] += 1;
+          bd[k][b[k]][1] += rel;
+          bd[k][b[k]][2] += rel > 0.1;
+          bd[k][b[k]][3] += lg;
+        }
+      }
+      double bds[2][4][4];
+      MPI_Reduce(bd, bds, 32, MPI_DOUBLE, MPI_SUM, 0, Communicator);
+      if(All.ThisTask == 0)
+        for(int k = 0; k < 2; k++) {
+          std::string line;
+          for(int j = 0; j < 4; j++) {
+            const double n = std::max(1.0, bds[k][j][0]);
+            char buf[160];
+            snprintf(buf, sizeof buf, "  [%s] n=%.0f mean=%.3f >10%%=%.1f%% bias=%+.3f dex", k == 0 ?
+                     (j == 0 ? "<.05" : j == 1 ? ".05-.1" : j == 2 ? ".1-.2" : ">=.2") :
+                     (j == 0 ? "1" : j == 1 ? "2" : j == 2 ? "3-4" : ">=5"),
+                     bds[k][j][0], bds[k][j][1] / n, 100 * bds[k][j][2] / n, bds[k][j][3] / n);
+            line += buf;
+          }
+          printf("[DTG_AUDIT|Step=%d] reused error by %s:%s\n", All.NumCurrentTiStep, k == 0 ? "shift/r" : "age", line.c_str());
+        }
+      double hs[2][6], ss[2], ms[2], as = 0;
+      MPI_Reduce(h, hs, 12, MPI_DOUBLE, MPI_SUM, 0, Communicator);
+      MPI_Reduce(s, ss, 2, MPI_DOUBLE, MPI_SUM, 0, Communicator);
+      MPI_Reduce(mx, ms, 2, MPI_DOUBLE, MPI_MAX, 0, Communicator);
+      MPI_Reduce(&age_sum, &as, 1, MPI_DOUBLE, MPI_SUM, 0, Communicator);
+      if(All.ThisTask == 0)
+        for(int k = 0; k < 2; k++) {
+          const double n = std::max(1.0, hs[k][5]);
+          printf("[DTG_AUDIT|Step=%d] %s, %.0f grains: mean %.4f max %.3f  <1%%=%.1f%% 1-3%%=%.1f%% 3-10%%=%.1f%% "
+                 "10-30%%=%.2f%% >30%%=%.3f%%%s\n", All.NumCurrentTiStep,
+                 k == 0 ? "interior 1-chord vs all sub-chords" : "reused vs recomputed",
+                 hs[k][5], ss[k] / n, ms[k], 100 * hs[k][0] / n, 100 * hs[k][1] / n, 100 * hs[k][2] / n,
+                 100 * hs[k][3] / n, 100 * hs[k][4] / n,
+                 k == 1 ? (std::string("  mean age ") + std::to_string(as / n)).c_str() : "");
+        }
+    }
 
     // Self-check on the first calls against the particle sphere.
     static int col_verify_remaining = 3;
@@ -4018,13 +4288,25 @@ void update_dust_dynamics(simparticles *Sp, double dt, MPI_Comm Communicator)
     for(int i = 0; i < Sp->NumPart; i++) {
       if(Sp->P[i].getType() != DUST_PARTICLE_TYPE) continue;
       dust_data &dp = Sp->DustP[i];
-      if(radius[i] > 0.0) {
+      if(reuse[i]) {
+        dp.DTGAge++;
+      } else if(radius[i] > 0.0) {
         local_DTG[i] = fresh_DTG[i];
-        dp.LocalDTG = (isfinite(fresh_DTG[i]) && fresh_DTG[i] > 0.0) ? (float)fresh_DTG[i] : 0.0f;
+        const bool ok = isfinite(fresh_DTG[i]) && fresh_DTG[i] > 0.0;
+        // Scheduled refreshes restart at age 0; grains without a previous value take a phase from
+        // their index so that a batch of them (first call, restart) is spread over the next calls.
+        const bool scheduled = dp.DTGRefRadius > 0.0f && dp.DTGAge >= max_age - 1;
+        dp.LocalDTG = ok ? (float)fresh_DTG[i] : 0.0f;
+        dp.DTGAge   = (scheduled || max_age <= 1) ? 0 : i % max_age;
+        double pos[3];
+        Sp->intpos_to_pos(Sp->P[i].IntPos, pos);
+        for(int k = 0; k < 3; k++) dp.DTGRefPos[k] = (float)pos[k];
+        dp.DTGRefRadius = ok ? (float)radius[i] : 0.0f;
       } else {
         dp.LocalDTG = 0.0f;
+        dp.DTGAge = 0;
+        dp.DTGRefRadius = 0.0f;
       }
-      dp.DTGAge = 0;
     }
   } else if(All.DustEnableCoagulation || All.DustEnableShattering) {
     std::vector<double> refresh_radius((size_t)Sp->NumPart, 0.0);
@@ -4715,14 +4997,14 @@ void analyze_dust_gas_coupling_local(simparticles *Sp)
 /**
  * Compute the Sedov-Taylor shock radius at time_myr after the SN explosion.
  *
- * R(t) = ξ × [E t² / ρ]^(1/5)    (Sedov 1959, ξ = 1.033)
+ * R(t) = ξ × [E t² / ρ]^(1/5)    (Sedov 1959; ξ = 1.152 for γ = 5/3)
  *
  * Returns radius in kpc.
  */
 double calculate_sn_shock_radius(double sn_energy_erg, double gas_density_cgs,
                                   double time_myr)
 {
-  const double xi     = 1.033;
+  const double xi     = 1.152;   // γ = 5/3 (was 1.033, the γ = 7/5 value)
   double time_sec     = time_myr * 1e6 * SEC_PER_YEAR;
   double radius_cm    = xi * pow(sn_energy_erg * time_sec * time_sec / gas_density_cgs, 0.2);
   return radius_cm / (1000.0 * PARSEC);  // cm → kpc

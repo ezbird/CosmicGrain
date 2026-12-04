@@ -18,7 +18,7 @@ The stellar-creation routine also uses a local `1e-15` minimum representative pa
 The current source includes several hardcoded model choices, including:
 
 - thermal-sputtering characteristic temperature `2e6 K` and exponent `2.5`;
-- shock Sedov coefficient `ξ = 1.033`;
+- shock Sedov coefficient `ξ = 1.152` (γ = 5/3; 1.033, the γ = 7/5 value, before 2026-12-01);
 - radiation-pressure transition grain size `a0 = 35 nm`; the stellar flux is evaluated no closer than the star's softening length and the velocity change is limited to `100 km s⁻¹` per update (`RADP_MAX_DV_KMS`);
 - grain material density `2.4 g cm⁻³` in drag/radiation calculations;
 - grain-growth effective temperature `20 K`, sticking coefficient `0.3`, and reference metallicity mass fraction `0.02`;

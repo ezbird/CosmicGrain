@@ -54,14 +54,16 @@ threshold
 <div class="cg-equation" markdown="1">
 
 \[
-v_{\rm shatter} = (1 + {\rm CF})\,{\rm km\,s^{-1}},
+v_{\rm shatter} = \left[2.7\,(1 - {\rm CF}) + 1.2\,{\rm CF}\right]{\rm km\,s^{-1}},
 \]
 
 </div>
 
 where \({\rm CF}\) is the particle's carbon mass fraction, giving thresholds
-from 1 km/s for pure silicate to 2 km/s for pure carbon. These endpoints
-follow the threshold treatment cited to Jones et al. (1994).
+from 2.7 km/s for pure silicate to 1.2 km/s for pure carbon, the critical
+shattering velocities of Jones, Tielens & Hollenbach (1996, Table 1).
+Before 2026-12-01 the code used 1 km/s (silicate) to 2 km/s (carbon), the
+reverse ordering; the Paper I runs used that gate.
 
 For eligible grains, the Trayford et al. (2026) Eq. 9 timescale is adapted to
 the continuous representative radius:
