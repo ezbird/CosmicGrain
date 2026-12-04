@@ -82,7 +82,7 @@ double create_dust_particles_from_feedback(
     int particle_count_override = -1,
     bool conserve_agb_momentum = false);
 void spawn_dust_particle(simparticles *Sp, double offset_kpc[3], double dust_mass,
-                         double initial_velocity[3], int star_idx, int feedback_type);
+                         double initial_velocity[3], int star_idx, int feedback_type, std::uint64_t rng_key);
 void destroy_dust_particles(simparticles *Sp);
 void cleanup_invalid_dust_particles(simparticles *Sp);
 

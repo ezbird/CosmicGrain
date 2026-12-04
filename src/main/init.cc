@@ -40,6 +40,7 @@
 #include "../sort/parallel_sort.h"
 #include "../subfind/subfind_readid_io.h"
 #include "../system/system.h"
+#include "../system/cg_random.h"
 #include "../time_integration/timestep.h"
 #ifdef FEEDBACK
 #include "../cooling_sfr/feedback.h"
@@ -479,6 +480,12 @@ void sim::init(int RestartSnapNum)
 
       Mem.myfree(dust_count_list);
 
+      // RNG keys (system/cg_random.h) from the IDs in the snapshot, before the
+      // per-task reassignment below makes the IDs depend on the MPI layout.
+      for(int i = 0; i < Sp.NumPart; i++)
+        if(Sp.P[i].getType() == 6)
+          Sp.DustP[i].RngKey = cg_random::hash4((std::uint64_t)Sp.P[i].ID.get(), 0, 0, cg_random::STREAM_SNAP_KEY) | 1;
+
       // Step 4: reassign dust IDs sequentially
       MyIDType next_id = dust_id_start;
       for(int i = 0; i < Sp.NumPart; i++)
@@ -497,9 +504,9 @@ void sim::init(int RestartSnapNum)
       // from the same star with sub-integer offsets).
       for(int i = 0; i < Sp.NumPart; i++) {
         if(Sp.P[i].getType() != 6) continue;
-        Sp.P[i].IntPos[0] += (MySignedIntPosType)((int)(get_random_number() * 16) - 8);
-        Sp.P[i].IntPos[1] += (MySignedIntPosType)((int)(get_random_number() * 16) - 8);
-        Sp.P[i].IntPos[2] += (MySignedIntPosType)((int)(get_random_number() * 16) - 8);
+        for(int d = 0; d < 3; d++)
+          Sp.P[i].IntPos[d] += (MySignedIntPosType)((int)(cg_random::to_u01(cg_random::hash4(
+                                   Sp.DustP[i].RngKey, 0, d, cg_random::STREAM_DUST_JITTER)) * 16) - 8);
       }
       mpi_printf("INIT: Applied IntPos jitter to dust particles for snapshot restart.\n");
 

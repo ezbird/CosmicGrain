@@ -33,6 +33,7 @@
 #include "../logs/logs.h"
 #include "../logs/timer.h"
 #include "../system/system.h"
+#include "../system/cg_random.h"
 #include "../cooling_sfr/cooling.h"
 #include "../cooling_sfr/cg_distributed.h"
 
@@ -75,7 +76,22 @@ double dust_clumping_factor(double n_H, int is_star_forming);
 static inline bool dust_dense_phase_model(void);
 static double dust_dense_fraction(simparticles *Sp, int gas_idx, double *n_dense_cm3);
 
-static double sample_initial_grain_radius(double median_nm, double sigma_dex)
+// Layout-independent random draws (system/cg_random.h): key and counter
+// identify the particle and the draw; the global step and RandomSeed are added here.
+static inline double dust_u01(std::uint64_t key, std::uint64_t counter, std::uint64_t stream)
+{
+  return cg_random::u01(key, (std::uint64_t)All.NumCurrentTiStep, counter, stream, CGRandomSeed);
+}
+
+// RNG key of an existing dust particle: its RngKey, or (unset, e.g. a restart
+// file without the CGRNGKY1 block) a key derived from its ID.
+static inline std::uint64_t dust_rng_key(simparticles *Sp, int i)
+{
+  const std::uint64_t k = Sp->DustP[i].RngKey;
+  return k ? k : cg_random::hash4((std::uint64_t)Sp->P[i].ID.get(), 0, 0, cg_random::STREAM_DUST_KEY);
+}
+
+static double sample_initial_grain_radius(double median_nm, double sigma_dex, std::uint64_t rng_key)
 {
   if(!(sigma_dex > 0.0))
     return std::max(All.DustMinGrainSize,
@@ -83,8 +99,8 @@ static double sample_initial_grain_radius(double median_nm, double sigma_dex)
 
   // Box-Muller draw: log10(radius) is normal with the configured median and
   // standard deviation in dex.
-  const double u1 = std::max(get_random_number(), 1.0e-12);
-  const double u2 = get_random_number();
+  const double u1 = std::max(dust_u01(rng_key, 0, cg_random::STREAM_DUST_SIZE), 1.0e-12);
+  const double u2 = dust_u01(rng_key, 1, cg_random::STREAM_DUST_SIZE);
   const double standard_normal =
       std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * M_PI * u2);
   const double sampled_nm =
@@ -1601,7 +1617,8 @@ double get_temperature_from_entropy(simparticles *Sp, int idx)
 static double sample_shattering_fragment_radius(double parent_radius_nm,
                                                 double q,
                                                 double max_fraction,
-                                                double min_radius_nm)
+                                                double min_radius_nm,
+                                                std::uint64_t rng_key)
 {
     // -------------------------------------------------------------------------
     // Basic sanity checks
@@ -1630,8 +1647,8 @@ static double sample_shattering_fragment_radius(double parent_radius_nm,
     if(a_max <= a_min)
         return a_min;
 
-    // Random number supplied by the existing Gadget/CosmicGrain RNG.
-    double u = get_random_number();
+    // Layout-independent draw keyed on the grain (system/cg_random.h).
+    double u = dust_u01(rng_key, 0, cg_random::STREAM_FRAGMENT);
 
     // Numerical protection in case RNG ever returns an endpoint outside
     // the expected interval because of roundoff.
@@ -2125,7 +2142,7 @@ if(shat_passed > 0)
             tau_shat
         );
 
-    if(get_random_number() >=
+    if(dust_u01(dust_rng_key(Sp, dust_idx), 0, cg_random::STREAM_SHATTER) >=
        P_shatter)
     {
         return;
@@ -2147,7 +2164,8 @@ if(shat_passed > 0)
             a,
             fragment_q,
             fragment_max_fraction,
-            All.DustMinGrainSize
+            All.DustMinGrainSize,
+            dust_rng_key(Sp, dust_idx)
         );
 
 
@@ -2826,10 +2844,26 @@ double dust_mass_per_particle =
 int n_created = 0;
 double star_mass_remaining = Sp->P[star_idx].getMass();
 
+// Layout-independent draws for this event (system/cg_random.h), keyed on the
+// parent star's ID.  A star can trigger more than one creation event in a
+// step, so events are numbered per star and step; the counter of each draw
+// packs (event, feedback_type, n).
+static long long rng_event_step = -1;
+static std::unordered_map<std::uint64_t, std::uint32_t> rng_events_this_step;
+if(rng_event_step != (long long)All.NumCurrentTiStep) {
+  rng_event_step = All.NumCurrentTiStep;
+  rng_events_this_step.clear();
+}
+const std::uint64_t star_key = (std::uint64_t)Sp->P[star_idx].ID.get();
+const std::uint64_t rng_event = rng_events_this_step[star_key]++;
+
 for(int n = 0; n < n_create; n++) {
 
-  double theta = acos(2.0 * get_random_number() - 1.0);
-  double phi   = 2.0 * M_PI * get_random_number();
+  const std::uint64_t draw = (rng_event << 40) | ((std::uint64_t)feedback_type << 32) | (std::uint64_t)n;
+  const std::uint64_t new_key = cg_random::hash4(star_key, (std::uint64_t)All.NumCurrentTiStep, draw,
+                                                 cg_random::STREAM_DUST_KEY) | 1;  // nonzero = set
+  double theta = acos(2.0 * dust_u01(star_key, 2 * draw, cg_random::STREAM_DUST_DIR) - 1.0);
+  double phi   = 2.0 * M_PI * dust_u01(star_key, 2 * draw + 1, cg_random::STREAM_DUST_DIR);
 
   double offset_min =
       (feedback_type == 1) ? All.DustOffsetMinSNII :
@@ -2843,7 +2877,7 @@ for(int n = 0; n < n_create; n++) {
 
   double r =
       offset_min +
-      (offset_max - offset_min) * get_random_number();
+      (offset_max - offset_min) * dust_u01(star_key, draw, cg_random::STREAM_DUST_OFFSET);
 
   double offset_kpc[3] = {
       r * sin(theta) * cos(phi),
@@ -2879,7 +2913,8 @@ for(int n = 0; n < n_create; n++) {
       dust_mass_per_particle,
       initial_velocity,
       star_idx,
-      feedback_type);
+      feedback_type,
+      new_key);
 
   n_created++;
 
@@ -2888,12 +2923,12 @@ for(int n = 0; n < n_create; n++) {
   if(feedback_type == 1) {
     Sp->DustP[new_idx].GrainRadius =
         sample_initial_grain_radius(DustSNIIInitialRadius,
-                                    DustSNIISizeSigmaDex);
+                                    DustSNIISizeSigmaDex, new_key);
     Sp->DustP[new_idx].DustSource  = 0;
   } else if(feedback_type == 2) {
     Sp->DustP[new_idx].GrainRadius =
         sample_initial_grain_radius(DustAGBInitialRadius,
-                                    DustAGBSizeSigmaDex);
+                                    DustAGBSizeSigmaDex, new_key);
     Sp->DustP[new_idx].DustSource  = 1;
   } else {
     Sp->DustP[new_idx].GrainRadius = 10.0;
@@ -3031,7 +3066,7 @@ void dust_global_synchronization(simparticles *Sp, MPI_Comm Communicator,
 // this clamp dust spawns on bin 15 which is unsynchronized in the
 // current hierarchy, causing a collective gravity hang on multi-node runs.
 void spawn_dust_particle(simparticles *Sp, double offset_kpc[3], double dust_mass,
-                          double initial_velocity[3], int star_idx, int feedback_type)
+                          double initial_velocity[3], int star_idx, int feedback_type, std::uint64_t rng_key)
 {
   if(Sp->NumPart >= Sp->MaxPart) {
     static int warning_count = 0;
@@ -3069,9 +3104,8 @@ void spawn_dust_particle(simparticles *Sp, double offset_kpc[3], double dust_mas
   // Small integer jitter prevents tree crashes when multiple dust particles
   // spawn at nearly identical IntPos from the same star event. Sub-resolution
   // jitter has no physical effect on dynamics.
-  Sp->P[new_idx].IntPos[0] += (MySignedIntPosType)((int)(get_random_number() * 4) - 2);
-  Sp->P[new_idx].IntPos[1] += (MySignedIntPosType)((int)(get_random_number() * 4) - 2);
-  Sp->P[new_idx].IntPos[2] += (MySignedIntPosType)((int)(get_random_number() * 4) - 2);
+  for(int d = 0; d < 3; d++)
+    Sp->P[new_idx].IntPos[d] += (MySignedIntPosType)((int)(dust_u01(rng_key, d, cg_random::STREAM_DUST_JITTER) * 4) - 2);
   // ── Particle properties ───────────────────────────────────────────────────
   Sp->P[new_idx].setType(DUST_PARTICLE_TYPE);
   Sp->P[new_idx].setMass(dust_mass);
@@ -3102,6 +3136,7 @@ void spawn_dust_particle(simparticles *Sp, double offset_kpc[3], double dust_mas
   Sp->DustP[new_idx].LocalDTG = 0.0f;
   Sp->DustP[new_idx].DTGAge   = 0;
   Sp->DustP[new_idx].DTGRefRadius = 0.0f;
+  Sp->DustP[new_idx].RngKey = rng_key;
   Sp->P[new_idx].StellarAge  = All.Time;
   Sp->P[new_idx].Ti_Current  = All.Ti_Current;
   Sp->P[new_idx].TimeBinHydro = 0;  // dust does not participate in SPH hydro

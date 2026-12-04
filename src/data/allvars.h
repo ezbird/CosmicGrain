@@ -453,6 +453,10 @@ int CheckpointDebugLevel;   // 0=off, 1=detailed output
 
 extern global_data_all_processes All;
 
+/* Seed of the layout-independent RNG (system/cg_random.h); optional parameter RandomSeed, default 0.
+ * Outside global_data_all_processes so the raw-serialized All restart block keeps its size. */
+extern int CGRandomSeed;
+
 #ifdef DUST
 /* Keep these run controls outside global_data_all_processes so they do not
  * change the size of GADGET's raw-serialized All restart block. */
