@@ -2383,10 +2383,10 @@ if(shat_passed > 0)
  *
  * COMPOSITION EVOLUTION: sputtering is now applied to the grain's two
  * chemical species SEPARATELY rather than as one pre-blended composite rate
- * applied uniformly. Carbon sputters faster (lower binding energy, 4 eV vs
- * 6 eV silicate), so the carbon-rich portion of the grain's mass erodes away
- * faster than the silicate portion -- surviving grains drift toward more
- * silicate-dominated composition over repeated sputtering episodes. The
+ * applied uniformly. Carbon sputters SLOWER than silicate above ~3e5 K
+ * (Nozawa+06; ratio 0.75 at 5e5 K to 0.27 at 1e8 K, see below), so the
+ * silicate portion erodes faster -- surviving grains drift toward more
+ * carbon-rich composition over repeated sputtering episodes. The
  * grain's radius still represents one physical geometric size (derived from
  * the new TOTAL surviving mass via a ∝ m^(1/3)); only the internal species
  * split, and hence CarbonMassFraction, evolves independently of radius.
@@ -2426,11 +2426,28 @@ int erode_dust_grain_thermal(simparticles *Sp, int dust_idx, int nearest_gas_inp
     rho_minus27 = 1e-4 * PROTONMASS / 1e-27;
   double tau_base_yr = 0.17e9 * (a_minus1 / rho_minus27) * (pow(T0 / T_gas, omega) + 1.0);
   // ── Species-resolved composition factors ─────────────────────────────────
-  // Same 6 eV (silicate) / 4 eV (carbon) binding energies as before, but no
-  // longer pre-blended into one CF-weighted composite_factor -- each species
-  // gets its own timescale, applied to its own share of the mass below.
-  double composition_factor_carbon   = 6.0 / 4.0;  // = 1.5
-  double composition_factor_silicate = 6.0 / 6.0;  // = 1.0
+  // McKinnon+17 (tau_base) is kept for silicate. Carbon erodes SLOWER than
+  // silicate in hot gas (Nozawa+06 Sec. 6.2: "C grain has the lowest erosion
+  // rate at T >= 2e6 K"): its lower binding energy (4.0 vs 5.8-6.0 eV) is
+  // outweighed by the 1/(K mu + 1) factor (K = 0.61 vs 0.1). The ratio
+  // (da/dt)_C / (da/dt)_sil below is from the Tielens+94 yield with the
+  // Nozawa+06 Table 4 parameters (Eqs. 11-18, 22; H, He, C, N, O projectiles;
+  // C vs MgSiO3/Mg2SiO4 mean), interpolated in log T and held constant outside
+  // 5e5-1e8 K. See scripts/nozawa_sputter_ratio.py. The earlier 6 eV / 4 eV
+  // factor (carbon 1.5x FASTER) had the wrong sign.
+  static const double logT_tab[6]  = {5.69897, 6.0, 6.30103, 6.69897, 7.0, 8.0};
+  static const double ratio_tab[6] = {0.75, 0.555, 0.45, 0.37, 0.335, 0.27};
+  double logT = log10(T_gas), ratio_C_sil;
+  if(logT <= logT_tab[0]) ratio_C_sil = ratio_tab[0];
+  else if(logT >= logT_tab[5]) ratio_C_sil = ratio_tab[5];
+  else {
+    int j = 0;
+    while(logT > logT_tab[j + 1]) j++;
+    double f = (logT - logT_tab[j]) / (logT_tab[j + 1] - logT_tab[j]);
+    ratio_C_sil = ratio_tab[j] + f * (ratio_tab[j + 1] - ratio_tab[j]);
+  }
+  double composition_factor_carbon   = ratio_C_sil;  // rate multiplier vs silicate
+  double composition_factor_silicate = 1.0;
   double tau_sputter_carbon_yr   = tau_base_yr / composition_factor_carbon;
   double tau_sputter_silicate_yr = tau_base_yr / composition_factor_silicate;
   // Clamp each to the same physically motivated range as before
@@ -2443,9 +2460,11 @@ double CF_old         = std::max(0.0, std::min(1.0, (double)Sp->DustP[dust_idx].
 double old_mass       = Sp->P[dust_idx].getMass();
 double M_carbon_old   = old_mass * CF_old;
 double M_silicate_old = old_mass * (1.0 - CF_old);
-// Exact exponential sputtering for each component.
-double M_carbon_new = M_carbon_old * exp(-dt / tau_sputter_carbon);
-double M_silicate_new = M_silicate_old * exp(-dt / tau_sputter_silicate);
+// Exact exponential sputtering for each component. tau_sp is a RADIUS timescale
+// (McKinnon+17 Eq. 2, tau_sp = a/|da/dt|), so mass changes on tau_sp/3 (their Eq. 3).
+// The factor 3 was lost in the v1.1.0 mass-based rewrite (a863d2b); restored here.
+double M_carbon_new = M_carbon_old * exp(-3.0 * dt / tau_sputter_carbon);
+double M_silicate_new = M_silicate_old * exp(-3.0 * dt / tau_sputter_silicate);
 double new_mass = M_carbon_new + M_silicate_new;
 // Actual species masses returned to the gas.
 double carbon_lost = M_carbon_old - M_carbon_new;
@@ -5118,9 +5137,10 @@ static inline double shock_size_factor(double a_nm)
  * ALGORITHM:
  *   1. Find local gas density → compute physical shock radius R_phys and
  *      shock velocity v_shock from Sedov-Taylor at t = 0.3 Myr.
- *   2. Set effective_search_radius = max(R_phys, 2 × dust hash cell size).
+ *   2. Convert R_phys to code units, R_code = R_phys h / a, and set
+ *      R_search = max(R_code, min(2 × dust hash cell size, 3 code units)).
  *   3. Find all dust within effective_search_radius.
- *   4. Compute f_vol = (R_phys / R_search)³ — volume correction factor.
+ *   4. Compute f_vol = (R_code / R_search)³ — volume correction factor.
  *   5. Split local dust mass into carbonaceous and silicate components.
  *      Compute species-resolved destruction budgets:
  *
@@ -5158,7 +5178,7 @@ void erode_dust_from_sn_shocks_batch(simparticles *Sp, const std::vector<DustSho
 
   // ── Steps 1-4: shock radius, velocity, and search volume per event ───────
   // Computed identically on every task from the event record.
-  struct Shock { double r_phys, r_search, v, f_vol, eps_carb, eps_sil; };
+  struct Shock { double r_phys, r_code, r_search, v, f_vol, eps_carb, eps_sil; };
   std::vector<Shock> shock(n_events);
   for(size_t e = 0; e < n_events; e++) {
     const DustShockEvent &ev = all[e];
@@ -5180,16 +5200,21 @@ void erode_dust_from_sn_shocks_batch(simparticles *Sp, const std::vector<DustSho
     // are only a valid Sedov-Taylor pair when computed consistently, and
     // using the inflated search radius would drop v below the thresholds.
     s.v = calculate_sedov_velocity_from_radius(s.r_phys, rho_sedov, sn_energy_erg);
-    s.r_search = std::min(std::max(s.r_phys, 2.0 * dust_hash.cell_size), 3.0);
-    s.f_vol = std::max(0.0, std::min(1.0, pow(s.r_phys / s.r_search, 3.0)));
+    // The Sedov radius is in physical kpc, but the search sphere and the
+    // tree walk are in code units (comoving h^-1 kpc): convert with h/a.
+    // The 3-unit cap limits only the resolution floor (2 cells), never the
+    // shock itself, so r_search >= r_code and f_vol <= 1 at every redshift.
+    s.r_code   = s.r_phys * All.HubbleParam / All.Time;
+    s.r_search = std::max(s.r_code, std::min(2.0 * dust_hash.cell_size, 3.0));
+    s.f_vol = std::max(0.0, std::min(1.0, pow(s.r_code / s.r_search, 3.0)));
     get_shock_destruction_efficiency(s.v, &s.eps_carb, &s.eps_sil);
     if(All.DustDebugLevel > 0 && All.ThisTask == 0) {
       static int sn_debug_count = 0;
       sn_debug_count++;
       if(sn_debug_count <= 20 || sn_debug_count % 500 == 0)
-        DUST_PRINT("[SN_SHOCK_DEBUG] Call #%d: physical_r=%.3f kpc  search_r=%.3f kpc  "
+        DUST_PRINT("[SN_SHOCK_DEBUG] Call #%d: physical_r=%.3f kpc  code_r=%.3f  search_r=%.3f (code)  "
                    "v_shock=%.1f km/s  rho_local=%.3e  rho_sedov=%.3e %s\n",
-                   sn_debug_count, s.r_phys, s.r_search, s.v, gas_density_cgs, rho_sedov,
+                   sn_debug_count, s.r_phys, s.r_code, s.r_search, s.v, gas_density_cgs, rho_sedov,
                    (rho_sedov < gas_density_cgs) ? "[DENSITY_CAPPED]" : "[LOCAL_DENSITY]");
     }
   }
@@ -5310,7 +5335,7 @@ void erode_dust_from_sn_shocks_batch(simparticles *Sp, const std::vector<DustSho
       const Shock &s = shock[e];
       const double M_target = sums[5 * e] * s.f_vol * s.eps_carb + sums[5 * e + 1] * s.f_vol * s.eps_sil;
       if(M_target > 0.0)
-        DUST_PRINT("[DUST_SN] physical_r=%.4f kpc  search_r=%.3f kpc  v=%.1f km/s  f_vol=%.3e  "
+        DUST_PRINT("[DUST_SN] physical_r=%.4f kpc  search_r=%.3f (code)  v=%.1f km/s  f_vol=%.3e  "
                    "eps_C=%.3f eps_sil=%.3f  M_C=%.3e M_sil=%.3e  "
                    "M_target=%.3e code (%.3e Msun)  n_dust=%.0f (all tasks)  "
                    "local: lost=%.3e code destroyed=%d eroded=%d\n",
