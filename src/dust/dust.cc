@@ -2115,12 +2115,13 @@ if(shat_passed > 0)
         All.DustShatteringCalibration /
         f_diffuse;
 
-    // Physical and numerical limits.
+    // Lower limit only: guards against runaway shattering in a single step.
+    // The former 10 Gyr upper cap was removed (test 2026-12-17): it imposed a
+    // minimum, calibration-independent shattering rate in very diffuse gas.
+    // P = 1 - exp(-dt/tau) below handles arbitrarily long tau; the density
+    // floor (1e-4 cm^-3) and the DTG gate keep tau finite.
     tau_shat_yr =
         std::max(tau_shat_yr, 1.0e6);
-
-    tau_shat_yr =
-        std::min(tau_shat_yr, 1.0e10);
 
     double tau_shat =
         tau_shat_yr *
