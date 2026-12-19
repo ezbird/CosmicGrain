@@ -51,6 +51,7 @@
 #include "../logs/logs.h"
 #include "../logs/timer.h"
 #include "../system/system.h"
+#include "../system/cg_random.h"
 #include "../time_integration/timestep.h"
 
 #ifdef DUST
@@ -110,12 +111,6 @@ void coolsfr::sfr_create_star_particles(simparticles *Sp)
               pall = p;
               sum_sm += Sp->P[target].getMass() * (1 - exp(-p));
 
-              // Preserve the historical RNG sequence for a controlled
-              // legacy-versus-delayed-only comparison.  CosmicGrain now
-              // produces metals exclusively through the delayed,
-              // element-resolved stellar feedback in feedback.cc.
-              (void)get_random_number();
-
               mass_of_star = Sp->P[target].getMass();
 
               prob = Sp->P[target].getMass() / mass_of_star * (1 - exp(-pall));
@@ -128,7 +123,8 @@ void coolsfr::sfr_create_star_particles(simparticles *Sp)
             Terminate("prob < 0");
 
           /* decide what process to consider (currently available: make a star or kick to wind) */
-          p_decide = get_random_number();
+          // Layout-independent draws keyed on the gas particle ID (system/cg_random.h).
+          p_decide = cg_random::u01(Sp->P[target].ID.get(), All.NumCurrentTiStep, 0, cg_random::STREAM_SF_DECIDE, CGRandomSeed);
 
           if(p_decide < p / pall) /* ok, a star formation is considered */
             make_star(Sp, target, prob, mass_of_star, &sum_mass_stars);
@@ -412,7 +408,7 @@ void coolsfr::make_star(simparticles *Sp, int i, double prob, MyDouble mass_of_s
   if(mass_of_star > Sp->P[i].getMass())
     Terminate("mass_of_star > P[i].Mass");
 
-  if(get_random_number() < prob)
+  if(cg_random::u01(Sp->P[i].ID.get(), All.NumCurrentTiStep, 0, cg_random::STREAM_SF_MAKESTAR, CGRandomSeed) < prob)
     {
       if(mass_of_star == Sp->P[i].getMass())
         {

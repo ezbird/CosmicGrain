@@ -7,8 +7,8 @@ abstract: >-
   creation, growth, coagulation, shattering, destruction and transport alongside
   gas, stars and dark matter in cosmological zoom simulations.
 type: software
-version: 1.2.0
-date-released: "2026-11-27"
+version: 1.3.0
+date-released: "2026-12-19"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/ezbird/CosmicGrain"
 url: "https://cosmicgrain.space"

@@ -748,6 +748,54 @@ void restart::contents_restart_file(int modus)
           }
       }
   }
+
+  /* CosmicGrain dust RNG keys (system/cg_random.h).  Appended after the DTG
+   * cache block and detected by EOF in the same way: restart files without it
+   * load with RngKey = 0, and dust_rng_key() then derives keys from the IDs. */
+  {
+    const uint64_t rng_key_magic = UINT64_C(0x4347524e474b5931); /* CGRNGKY1 */
+    const int n = Sim->Sp.NumPart;
+
+    if(modus == MODUS_WRITE)
+      {
+        int32_t count = n;
+        my_fwrite((void *)&rng_key_magic, sizeof(rng_key_magic), 1, fd);
+        my_fwrite(&count, sizeof(count), 1, fd);
+        std::vector<uint64_t> key((size_t)n);
+        for(int i = 0; i < n; i++)
+          key[i] = Sim->Sp.DustP[i].RngKey;
+        if(n > 0)
+          byten(key.data(), key.size() * sizeof(uint64_t), modus);
+      }
+    else
+      {
+        for(int i = 0; i < n; i++)
+          Sim->Sp.DustP[i].RngKey = 0;
+        uint64_t magic = 0;
+        size_t got = fread(&magic, sizeof(magic), 1, fd);
+
+        if(got == 0 && feof(fd))
+          {
+            clearerr(fd);
+            if(All.ThisTask == 0)
+              printf("RESTART: no CosmicGrain RNG key block; dust keys derived from IDs.\n");
+          }
+        else
+          {
+            int32_t count = -1;
+            if(got != 1 || magic != rng_key_magic)
+              Terminate("RESTART: invalid CosmicGrain RNG key block (magic=%llu)", (unsigned long long)magic);
+            my_fread(&count, sizeof(count), 1, fd);
+            if(count != n)
+              Terminate("RESTART: RNG key block count=%d does not match NumPart=%d", count, n);
+            std::vector<uint64_t> key((size_t)n);
+            if(n > 0)
+              byten(key.data(), key.size() * sizeof(uint64_t), modus);
+            for(int i = 0; i < n; i++)
+              Sim->Sp.DustP[i].RngKey = key[i];
+          }
+      }
+  }
 #endif
 
   fclose(fd);

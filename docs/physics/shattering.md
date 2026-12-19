@@ -38,8 +38,8 @@ v_{\rm gr} = 1.1\,{\rm km\,s^{-1}}\,
 
 Here \(a\) is the representative radius, \(T\) is the associated gas
 temperature, and \(n_{\rm H}\) is the unclumped hydrogen density, floored at
-\(10^{-4}\,{\rm cm}^{-3}\). The Mach number is fixed at
-\(\mathcal{M}=1\). Hirashita & Aoyama treat \(\mathcal{M}\) as an adjusting
+\(10^{-4}\,{\rm cm}^{-3}\). The Mach number is set by `DustShatteringMach`
+(default \(\mathcal{M}=1\)). Hirashita & Aoyama treat \(\mathcal{M}\) as an adjusting
 parameter and use \(\mathcal{M}=3\) for shattering. The smallest radius that
 can shatter scales as \(\mathcal{M}^{-3}\), so \(\mathcal{M}\) decides which
 grains shatter, while `DustShatteringCalibration` sets the rate. At
@@ -54,14 +54,16 @@ threshold
 <div class="cg-equation" markdown="1">
 
 \[
-v_{\rm shatter} = (1 + {\rm CF})\,{\rm km\,s^{-1}},
+v_{\rm shatter} = \left[2.7\,(1 - {\rm CF}) + 1.2\,{\rm CF}\right]{\rm km\,s^{-1}},
 \]
 
 </div>
 
 where \({\rm CF}\) is the particle's carbon mass fraction, giving thresholds
-from 1 km/s for pure silicate to 2 km/s for pure carbon. These endpoints
-follow the threshold treatment cited to Jones et al. (1994).
+from 2.7 km/s for pure silicate to 1.2 km/s for pure carbon, the critical
+shattering velocities of Jones, Tielens & Hollenbach (1996, Table 1).
+Before 2026-12-01 the code used 1 km/s (silicate) to 2 km/s (carbon), the
+reverse ordering; the Paper I runs used that gate.
 
 For eligible grains, the Trayford et al. (2026) Eq. 9 timescale is adapted to
 the continuous representative radius:
@@ -88,11 +90,12 @@ MPI-combined local dust-to-gas mass
 estimate shared with coagulation, while the timescale's density factor uses
 the unclumped \(n_{\rm H}\). The D/G estimate is clamped to
 \([10^{-6},0.1]\). \(\mathcal{C}_{\rm sh}\) is
-`DustShatteringCalibration`, a timescale multiplier (larger = slower; v1.2.0
-default 1.485, giving \(\tau_{\rm sh}\approx80\) Myr at \(a=0.1\,\mu\)m,
+`DustShatteringCalibration`, a timescale multiplier (larger = slower;
+default 0.10 since v1.3.0, giving \(\tau_{\rm sh}\approx5.4\) Myr at \(a=0.1\,\mu\)m,
 D/G = 0.01, \(n_{\rm H}=1\,{\rm cm^{-3}}\)). \(f_{\rm diff}=1-f_{\rm dense}\)
-in modes 2/3 and 1 in modes 0/1. The timescale is clamped to
-[1 Myr, 10 Gyr]. Whether an event occurs in a timestep follows a Poisson
+in modes 2/3 and 1 in modes 0/1. The timescale has a 1 Myr floor and, since
+v1.3.0, no upper cap (v1.2.0 capped it at 10 Gyr, which set a minimum
+shattering rate in very diffuse gas). Whether an event occurs in a timestep follows a Poisson
 process,
 
 <div class="cg-equation" markdown="1">
@@ -114,7 +117,7 @@ fraction.
 
 ### Assumptions
 
-- The turbulent Mach number is fixed at 1; the model uses an analytic
+- The turbulent Mach number is a single global value (`DustShatteringMach`, default 1); the model uses an analytic
   grain-velocity scaling rather than a resolved turbulent velocity field.
 - The velocity threshold blends linearly between silicate and carbon
   endpoints using the particle's current carbon fraction.
@@ -151,7 +154,7 @@ and the stochastic draw.
   cache details.
 - The unclumped density used in the velocity and timescale is floored at
   \(10^{-4}\,{\rm cm}^{-3}\).
-- The shattering timescale is clamped to [1 Myr, 10 Gyr].
+- The shattering timescale has a 1 Myr floor and no upper cap.
 - Grains at or below `DustMinGrainSize` skip shattering.
 - If
   `DustShatteringMaxFragmentFraction * GrainRadius <= DustMinGrainSize`,
@@ -183,14 +186,15 @@ and the stochastic draw.
 | `DustEnableShattering` | Enables or disables shattering. |
 | `DustEnableClumping` | Selects the dense-phase (2/3, default 2) or legacy (0/1) gate. |
 | `DustCollisionDensityThresh` | Legacy modes 0/1 only: shattering is eligible at/below it and coagulation at/above it. |
-| `DustShatteringCalibration` | Timescale multiplier, larger = slower; default 1.485. |
+| `DustShatteringCalibration` | Timescale multiplier, larger = slower; default 0.10 (v1.2.0: 1.485, with the 10 Gyr cap). |
+| `DustShatteringMach` | Turbulent Mach number \(\mathcal{M}\) in the grain-velocity gate; default 1. |
 | `DustShatteringFragmentSlope` | Slope \(q\) of the assumed fragment number distribution \(dN/da \propto a^{-q}\); default 3.3, finite and positive. |
 | `DustShatteringMaxFragmentFraction` | Upper fragment-radius limit as a fraction of the parent radius; default 0.80, strictly between 0 and 1. |
 | `DustMinGrainSize` | Minimum allowed fragment radius; if the available fragment interval is empty, the shattering event is skipped. |
 
-The timescale normalization, density-factor break and exponents, Mach number,
+The timescale normalization, density-factor break and exponents,
 grain-velocity normalization, material densities, velocity-threshold
-endpoints, and timescale clamps are hardcoded and are not runtime parameters.
+endpoints, and the 1 Myr timescale floor are hardcoded and are not runtime parameters.
 
 ## Where in the Code?
 

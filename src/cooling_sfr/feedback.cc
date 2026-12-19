@@ -48,6 +48,7 @@
 
 #ifdef DUST
 #include "../dust/dust.h"
+#include "../system/cg_random.h"
 #endif
 
 
@@ -3033,6 +3034,8 @@ static double feedback_random_u01(
                                        UINT64_C(0x13198a2e03707344)));
   state = splitmix64(state ^ splitmix64(draw_counter +
                                        UINT64_C(0xa4093822299f31d0)));
+  // RandomSeed (system/cg_random.h): seed 0 leaves the stream unchanged.
+  stream_id ^= cg_random::seed_mix(CGRandomSeed);
   state = splitmix64(state ^ splitmix64(stream_id +
                                        UINT64_C(0x082efa98ec4e6c89)));
   return uint64_to_uniform01(splitmix64(state));
