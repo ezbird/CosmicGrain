@@ -9,6 +9,8 @@
 
 #include "gadgetconfig.h"
 
+#include <cstdint>
+
 #include "../data/dtypes.h"
 
 #ifdef DUST
@@ -30,6 +32,15 @@ struct dust_data
    * New fields must be added after LocalDTG and to that appended block. */
   float LocalDTG; /*!< cached neighborhood dust-to-gas ratio; <= 0 means no valid cache */
   int DTGAge;     /*!< dust calls since LocalDTG was last recomputed */
+  /* Where and with which sphere LocalDTG was last computed (cell columns,
+   * DustLocalDTGMethod 1).  Not in restart files: zero after a restart, which
+   * marks the cache invalid, so every grain is recomputed on the first call. */
+  float DTGRefPos[3]; /*!< grain position at the last recompute, code length units */
+  float DTGRefRadius; /*!< sphere radius at the last recompute; <= 0 means no reference */
+  /* Key of this particle's random draws (system/cg_random.h): set at spawn from the parent star's ID and the
+   * spawn event, or from the snapshot ID on a snapshot start, so it does not depend on the MPI layout (dust IDs
+   * do: they come from per-rank ID blocks).  Stored in the restart files' CGRNGKY1 block; 0 means unset. */
+  std::uint64_t RngKey;
 };
 
 #endif

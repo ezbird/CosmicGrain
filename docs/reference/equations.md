@@ -110,7 +110,7 @@ f(\hat n_{\rm H}) =
 
 Here \(\hat n_{\rm H}=n_{\rm H}/(1\,{\rm cm}^{-3})\) is the unclumped density
 (floored at \(10^{-4}\)), \(\mathcal{C}_{\rm sh}\) is
-`DustShatteringCalibration`, \(\tau_{\rm sh}\) is clamped to [1 Myr, 10 Gyr],
+`DustShatteringCalibration`, \(\tau_{\rm sh}\) has a 1 Myr floor (no upper cap since v1.3.0),
 and \(1-f_{\rm dense}\) is replaced by 1 in legacy mode, where shattering is
 instead restricted to clumped \(n_{\rm eff}\le\) `DustCollisionDensityThresh`.
 The shattering event is Poisson sampled with

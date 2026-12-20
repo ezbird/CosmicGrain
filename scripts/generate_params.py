@@ -24,10 +24,10 @@ Usage:
     python generate_params.py halo295_512   # regenerate one halo/resolution file
     python generate_params.py --dry-run     # print diffs, write nothing
 
-Resolution-dependent parameters (v1.2.0)
+Resolution-dependent parameters (v1.3.0)
 -----------------------------------------
 Dust process calibrations are timescale multipliers (larger = slower) and use
-the Paper II recipe at every resolution: Coag 22.3, Shat 1.485, Growth 1.12,
+the Paper II recipe at every resolution: Coag 22.3, Shat 0.10, Growth 1.12,
 with DustEnableClumping 2 (Blitz & Rosolowsky dense phase).  This recipe was
 calibrated on halo441 at 1024^3 against the Zhang & Green R_V structure
 function and the Hensley & Draine (2023) grain-size distribution; it has not
@@ -99,7 +99,7 @@ RES_OVERRIDES = {
 
         # Calibration
         "DustGrowthCalibration":      "1.12",
-        "DustShatteringCalibration":  "1.485",
+        "DustShatteringCalibration":  "0.10",
         "DustCoagulationCalibration": "22.3",  # Paper II recipe; not separately calibrated at 512
 
         # Dust sampling
@@ -151,7 +151,7 @@ RES_OVERRIDES = {
         # Calibration
         # v1.2.0 Paper II calibration (halo441 1024, DustEnableClumping 2)
         "DustGrowthCalibration":      "1.12",
-        "DustShatteringCalibration":  "1.485",
+        "DustShatteringCalibration":  "0.10",
         "DustCoagulationCalibration": "22.3",
 
         # Dust sampling
@@ -193,7 +193,7 @@ RES_OVERRIDES = {
 
         # Calibration
         "DustGrowthCalibration":      "1.12",
-        "DustShatteringCalibration":  "1.485",
+        "DustShatteringCalibration":  "0.10",
         "DustCoagulationCalibration": "22.3",  # Paper II recipe; not separately calibrated at 2048
 
         # Dust sampling: fixed production multiplicities
@@ -239,7 +239,7 @@ RES_OVERRIDES = {
 
         # Calibration
         "DustGrowthCalibration":      "1.12",
-        "DustShatteringCalibration":  "1.485",
+        "DustShatteringCalibration":  "0.10",
         "DustCoagulationCalibration": "22.3",  # Paper II recipe; 4096 never run
 
         # Dust sampling

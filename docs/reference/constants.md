@@ -18,12 +18,12 @@ The stellar-creation routine also uses a local `1e-15` minimum representative pa
 The current source includes several hardcoded model choices, including:
 
 - thermal-sputtering characteristic temperature `2e6 K` and exponent `2.5`;
-- shock Sedov coefficient `ξ = 1.033`;
+- shock Sedov coefficient `ξ = 1.152` (γ = 5/3; 1.033, the γ = 7/5 value, before 2026-12-01);
 - radiation-pressure transition grain size `a0 = 35 nm`; the stellar flux is evaluated no closer than the star's softening length and the velocity change is limited to `100 km s⁻¹` per update (`RADP_MAX_DV_KMS`);
 - grain material density `2.4 g cm⁻³` in drag/radiation calculations;
 - grain-growth effective temperature `20 K`, sticking coefficient `0.3`, and reference metallicity mass fraction `0.02`;
-- shattering Mach number `1`, velocity normalization `1.1 km s⁻¹`, material densities `3.5` / `2.24 g cm⁻³`, and composition-dependent `1–2 km s⁻¹` threshold;
-- shattering reference timescale `54.1 Myr`, density break `1 cm⁻³`, and timescale clamps `[1 Myr, 10 Gyr]`;
+- shattering Mach number `1`, velocity normalization `1.1 km s⁻¹`, material densities `3.5` / `2.24 g cm⁻³`, and composition-dependent threshold `2.7 km s⁻¹` (silicate) to `1.2 km s⁻¹` (carbon) (Jones, Tielens & Hollenbach 1996); the Mach number is the runtime parameter `DustShatteringMach`;
+- shattering reference timescale `54.1 Myr`, density break `1 cm⁻³`, and timescale floor `1 Myr` (no upper cap since v1.3.0);
 - coagulation reference timescale `27.1 Myr` with `v_co = 0.2 km s⁻¹`; local D/G clamped to `[1e-6, 0.1]`;
 - dense-phase model (`DustEnableClumping` ≥ 2): Blitz & Rosolowsky pressure law with `P0/k = 4.3e4 K cm⁻³` and `α = 0.92`; `n_dense = 100 cm⁻³` (mode 2) or `(P/k)/100 K` (mode 3); non-star-forming gas above `3e4 K` has no dense phase; dense or diffuse fractions below `1e-4` are skipped;
 - legacy clumping factors (`DustEnableClumping = 1`): 30 for star-forming gas, otherwise 10 / 3 / 1.5 above 0.5 / 0.2 / 0.05 × `CritPhysDensity`;

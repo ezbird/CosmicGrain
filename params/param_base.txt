@@ -177,7 +177,7 @@ DustParticlesPerSNII           25  % integer; superparticles spawned per SNII ev
 DustParticlesPerAGB            25  % integer; superparticles spawned per AGB event
 DustParticlesPerLRN            1    % integer; superparticles spawned per LRN event
 DustCoagulationCalibration     22.3     % timescale multiplier (1 = Trayford+26 Eq.10; larger = slower): tau_coag = 30 Myr for a=0.1 um, D/G=0.01, dense-phase n_H=100 cm^-3
-DustShatteringCalibration      1.485     % timescale multiplier (1 = Trayford+26 Eq.9; larger = slower): tau_shat = 80 Myr for a=0.1 um, D/G=0.01, n_H=1 cm^-3
+DustShatteringCalibration      0.10      % Paper II (v1.3.0, no upper cap): tau_shat = 5.4 Myr at a=0.1 um, D/G=0.01, n_H=1 cm^-3; v1.2.0 used 1.485 with a 10 Gyr cap
 DustShatteringFragmentSlope    3.3      % power-law slope q for dN/da ∝ a^-q
 DustShatteringMaxFragmentFraction 0.80  % maximum fragment radius as a fraction of parent radius
 DustGrowthCalibration          1.12      % timescale multiplier; larger = slower grain growth
@@ -204,3 +204,8 @@ DustDebugLevel           0
 SpatialHashDebugLevel    0
 CheckpointDebugLevel     0      % if sim is hanging or crashing unexpectely, these prints can help navigate what process ran last
 %-----------------------------------------------------------------
+
+% v1.3.0 optional parameters (defaults shown)
+RandomSeed                     0      % dust RNG seed; draws independent of the MPI layout. Paper II realizations: 0, 1, 2
+DustShatteringMach             1.0    % Mach number in the shattering velocity gate
+DustLocalDTGMethod             1      % local D/G: 1 cell columns, 0 particle sphere
