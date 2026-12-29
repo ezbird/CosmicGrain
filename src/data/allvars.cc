@@ -27,6 +27,7 @@ int CGRandomSeed = 0; /* optional parameter RandomSeed: seed of the layout-indep
  * serialized restart layout. */
 int DustUpdateCadence = 10;
 double DustShatteringFragmentSlope = 3.3;
+int DustShockEnergyLinear = 1; /* optional: 1 (default) = SN-shock destruction linear in SN energy (N_SN x one 1e51 erg shock); 0 = v1.2 single blast of the event energy */
 double DustShatteringMach = 1.0; /* optional: Mach number in the grain-velocity gate (HA19 Eq. 18) */
 int DustLocalDTGMethod = 1; /* optional: local D/G estimator, 0 = particle sphere (10-call cache), 1 = cell columns */
 double DustShatteringMaxFragmentFraction = 0.80;
@@ -243,6 +244,7 @@ void global_data_all_processes::register_parameters(void)
   add_param("DustShatteringCalibration", &DustShatteringCalibration, PARAM_DOUBLE, PARAM_FIXED);
   add_param("DustShatteringFragmentSlope", &DustShatteringFragmentSlope, PARAM_DOUBLE, PARAM_FIXED);
   add_param("DustShatteringMach", &DustShatteringMach, PARAM_DOUBLE, PARAM_FIXED);
+  add_param("DustShockEnergyLinear", &DustShockEnergyLinear, PARAM_INT, PARAM_FIXED);
   add_param("DustLocalDTGMethod", &DustLocalDTGMethod, PARAM_INT, PARAM_FIXED);
   add_param("DustShatteringMaxFragmentFraction", &DustShatteringMaxFragmentFraction, PARAM_DOUBLE, PARAM_FIXED);
   add_param("DustSNIIInitialRadius", &DustSNIIInitialRadius, PARAM_DOUBLE, PARAM_FIXED);

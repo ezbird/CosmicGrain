@@ -86,6 +86,7 @@ larger = slower).
 | `DustCollisionDensityThresh` | 15 | cm⁻³. Legacy mode (`DustEnableClumping` 0 or 1) only: coagulation at clumped n_eff ≥ value, shattering at n_eff ≤ value. Not used in modes 2 and 3 |
 | `DustThermalSputteringTemp` | 5e5 | K; sputtering above, no accretion above |
 | `DustShockAmbientDensity` | 0.5 | cm⁻³; cap on the ambient density in the Sedov shock radius (higher = smaller radius, less destruction) |
+| `DustShockEnergyLinear` | 1 | Optional. 1 = SN-shock destroyed volume linear in SN energy (the event is N = E/10⁵¹ erg single-SN blasts); 0 = one blast of the event energy (v1.2.0; resolution-dependent) |
 | `DustMinGrainSize`, `DustMaxGrainSize` | 1, 1000 | Grain-radius limits, nm, shared by all processes |
 
 ### Thermal and radiation coupling

@@ -46,6 +46,7 @@ Because the two components are destroyed separately, shocks change
 ### Assumptions
 
 - The shock is evaluated at a single characteristic post-explosion time (0.3 Myr) rather than tracked continuously through its evolution.
+- In the default energy-linear mode each feedback event stands for \(N=E/10^{51}\) erg non-overlapping supernovae, each with the single-SN shock speed. With the ambient-density cap most events see 0.5 cm⁻³, giving \(r_1\approx60\) pc, \(v\approx78\) km s⁻¹, and a gas mass cleared of dust per SN of about \(1.6\times10^3\,M_\odot\) (silicate) and \(9\times10^3\,M_\odot\) (carbon).
 - The ambient density in the Sedov solution is capped at `DustShockAmbientDensity`, so the radius does not collapse in dense star-forming gas; this is a numerical choice, not a claim about the density at the explosion site.
 - Shock velocity used to set the destruction efficiency is always derived from the true physical shock radius, never from the (typically larger) search radius used to find dust — using the inflated search radius would understate the velocity and artificially suppress destruction.
 - All grains within the search volume see the same shock velocity; there is currently no attenuation of velocity by an individual grain's distance from the SN within that volume.
@@ -71,7 +72,16 @@ For each event:
 - \(\rho_{\rm Sedov}=\min(\rho_{\rm gas},\;{\tt DustShockAmbientDensity}\times m_p)\);
   \(\rho_{\rm gas}\) falls back to \(1\,m_p\,{\rm cm^{-3}}\) if no gas was found
   or it is below \(0.01\,m_p\,{\rm cm^{-3}}\).
-- \(R_{\rm phys}=R(0.3\,{\rm Myr})\), floored at 1 pc; \(v=v(R_{\rm phys})\).
+- Energy-linear mode (`DustShockEnergyLinear 1`, the default since v1.3.0): the
+  event energy \(E\) is treated as \(N=E/10^{51}\) erg separate supernovae.
+  \(r_1=R(0.3\,{\rm Myr})\) and \(v=v(r_1)\) for one \(10^{51}\) erg blast
+  (\(r_1\) floored at 1 pc), and \(R_{\rm phys}=N^{1/3}r_1\), so the destroyed
+  volume and mass are linear in \(E\).
+- Single-blast mode (`DustShockEnergyLinear 0`, v1.2.0 behavior):
+  \(R_{\rm phys}=R(0.3\,{\rm Myr})\) for energy \(E\), floored at 1 pc;
+  \(v=v(R_{\rm phys})\). The volume grows only as \(E^{0.6}\), so splitting
+  the same energy into more events (higher resolution) destroys more dust,
+  about 2× per factor-2 step in mass resolution.
 - \(R_{\rm search}=\min[\max(R_{\rm phys},\,2\times\text{dust hash cell}),\,3]\)
   code length units; \(f_{\rm vol}=(R_{\rm phys}/R_{\rm search})^3\).
 - Destroyed masses \(M_{\rm C}f_{\rm vol}\epsilon_{\rm C}(v)\) and
@@ -92,6 +102,7 @@ For each event:
 |-----------|-------------|
 | `DustEnableShockDestruction` | Enables or disables SN shock destruction. |
 | `DustShockAmbientDensity` | Cap on the Sedov ambient density, in \(m_p\,{\rm cm^{-3}}\); default 0.5. Higher gives a smaller shock radius and less destruction. |
+| `DustShockEnergyLinear` | Optional; default 1. 1 = destroyed volume linear in SN energy (\(N\) single-SN blasts); 0 = one blast of the event energy (v1.2.0). |
 | `DustMinGrainSize` | Grains eroded below this radius are destroyed. |
 
 The evaluation time (0.3 Myr), \(\xi=1.152\) (the \(\gamma=5/3\) value; the code used
