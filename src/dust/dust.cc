@@ -5173,6 +5173,11 @@ static inline double shock_size_factor(double a_nm)
  * STEPS (numbered as in the code below):
  *   1. From the local gas density, get the physical shock radius R_phys and
  *      the shock speed v_shock from Sedov-Taylor at t = 0.3 Myr.
+ *      DustShockEnergyLinear = 1 (default): the event's energy E is N = E/1e51
+ *      separate supernovae; r_1 and v_shock come from one 1e51 erg blast and
+ *      R_phys = N^(1/3) r_1, so the destroyed volume is linear in E.
+ *      DustShockEnergyLinear = 0: one blast of energy E (volume ~ E^0.6), so
+ *      splitting the same energy into more events destroys more dust.
  *   2. Convert R_phys to comoving code units, R_code = R_phys h / a. Search radius
  *      R_search = max(R_code, min(2 × dust hash cell size, 3 code units)).
  *   3. Find all dust within R_search.
@@ -5191,7 +5196,10 @@ static inline double shock_size_factor(double a_nm)
  * WHY IT DOES NOT DEPEND ON RESOLUTION:
  *   Coarse runs find few grains but f_vol ~ 1 (cell about the shock size).
  *   Fine runs find many grains but f_vol << 1. Either way the destroyed mass
- *   comes out the same.
+ *   comes out the same, provided the shock volume is linear in the energy
+ *   (energy-linear mode). Higher resolution splits the SN energy into more,
+ *   smaller events; with DustShockEnergyLinear = 0 that alone raised the
+ *   destroyed dust by ~2x per factor-2 step in resolution.
  *
  * IMPORTANT: v_shock always comes from R_phys, never from R_search. Using the
  * larger search radius would lower v by ~(R_search/R_phys)^(3/2) >> 1 and push
@@ -5242,11 +5250,29 @@ void erode_dust_from_sn_shocks_batch(simparticles *Sp, const std::vector<DustSho
     // DustShockAmbientDensity (hydrogen atoms per cm^3).
     const double rho_sedov = std::min(gas_density_cgs, All.DustShockAmbientDensity * PROTONMASS);
     Shock &s = shock[e];
-    s.r_phys = std::max(calculate_sn_shock_radius(sn_energy_erg, rho_sedov, 0.3), 0.001);  // 1 pc floor
-    // Speed from the PHYSICAL radius, same energy and density: R(t) and v(R)
-    // only form a valid Sedov-Taylor pair when computed together. The larger
-    // search radius would drop v below the destruction thresholds.
-    s.v = calculate_sedov_velocity_from_radius(s.r_phys, rho_sedov, sn_energy_erg);
+    if(DustShockEnergyLinear)
+      {
+        // Energy-linear mode: the event carries N = E / 1e51 erg supernovae.
+        // Each is treated as its own Sedov blast (radius r_1, speed v_1 at
+        // 0.3 Myr), and the destroyed volume is N times one blast's volume,
+        // i.e. an effective radius N^(1/3) r_1.  The destroyed mass is then
+        // linear in the SN energy, so splitting the same energy into more,
+        // smaller feedback events (higher resolution) destroys the same dust.
+        // With the default mode the volume grows only as E^0.6 per event.
+        const double E1    = 1.0e51;
+        const double n_sn  = sn_energy_erg / E1;
+        const double r1    = std::max(calculate_sn_shock_radius(E1, rho_sedov, 0.3), 0.001);  // 1 pc floor
+        s.v                = calculate_sedov_velocity_from_radius(r1, rho_sedov, E1);
+        s.r_phys           = r1 * cbrt(n_sn);
+      }
+    else
+      {
+        s.r_phys = std::max(calculate_sn_shock_radius(sn_energy_erg, rho_sedov, 0.3), 0.001);  // 1 pc floor
+        // Speed from the PHYSICAL radius, same energy and density: R(t) and v(R)
+        // only form a valid Sedov-Taylor pair when computed together. The larger
+        // search radius would drop v below the destruction thresholds.
+        s.v = calculate_sedov_velocity_from_radius(s.r_phys, rho_sedov, sn_energy_erg);
+      }
     // The Sedov radius is in physical kpc, but the search sphere and the
     // tree walk are in code units (comoving h^-1 kpc): convert with h/a.
     // The 3-unit cap limits only the resolution floor (2 cells), never the

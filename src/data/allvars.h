@@ -463,6 +463,7 @@ extern int CGRandomSeed;
 extern int DustUpdateCadence;
 extern double DustShatteringFragmentSlope;
 extern double DustShatteringMach;
+extern int DustShockEnergyLinear;
 extern int DustLocalDTGMethod;
 extern double DustShatteringMaxFragmentFraction;
 extern double DustSNIIInitialRadius;
