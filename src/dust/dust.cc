@@ -716,7 +716,7 @@ static void estimate_local_dust_to_gas_ratio(
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Cell-column local D/G (DustLocalDTGMethod = 1)
+// Cell-column local D/G
 // ═══════════════════════════════════════════════════════════════════════════════
 //
 // Gas and dust masses are binned into cubic cells on levels of side
@@ -4162,43 +4162,19 @@ void update_dust_dynamics(simparticles *Sp, double dt, MPI_Comm Communicator)
       coagulation_radius_by_particle[i] = association_radius;
   }
 
-  // ── Local D/G, cached per particle and refreshed in a staggered way ───────
+  // ── Local D/G from cell columns, cached per particle ─────────────────────
   // D/G (dust-to-gas mass ratio, also written DTG) changes on growth and
-  // destruction timescales (tens to hundreds of Myr), much slower than the dust
-  // update cadence.  So each grain's local D/G is recomputed only every
-  // DTG_REFRESH_INTERVAL dust calls and reused in between.
-  //
-  // The cache lives in DustP[] (LocalDTG, DTGAge) so it moves with the particle
-  // between tasks.  An earlier version kept a per-task map keyed by ID; it
-  // missed ~95% of the time, because the domain decomposition (redone almost
-  // every step) moves most dust to another task between dust calls.
-  //
-  // DTGAge counts dust calls since the last recompute.  A grain reuses its
-  // cache while DTGAge < DTG_REFRESH_INTERVAL - 1, so it refreshes exactly once
-  // every DTG_REFRESH_INTERVAL calls.  Grains without a valid cache (new dust,
-  // starts from a snapshot, restart files from before the cache existed, failed
-  // estimates) refresh at once and then use their array index to set where they
-  // are in the cycle.  That way a big batch (e.g. every grain after a restart)
-  // does not come due on the same call again.  Grains with no close gas get
-  // their cache cleared, since a value from an earlier pairing may be stale.
-  static constexpr int DTG_REFRESH_INTERVAL = 10;
-  // Cell columns (method 1): recompute when the sphere boundary has moved by
-  // DTG_MAX_AGE calls, staggered (see below).
+  // destruction timescales, much slower than the dust update cadence, so each
+  // grain's value is recomputed every DTG_MAX_AGE dust calls (staggered) and
+  // reused in between.  The cache lives in DustP[] (LocalDTG, DTGAge,
+  // DTGRefRadius) so it moves with the particle between tasks.
   static constexpr int DTG_MAX_AGE = 3;
-
-  // Running histogram of |DTG_new - DTG_cached| / DTG_cached at scheduled
-  // refreshes, i.e. how far D/G drifted over DTG_REFRESH_INTERVAL calls.
-  // It tells us whether the interval could safely be made longer.
-  static constexpr int DTG_STALE_NBINS = 6;
-  static const double dtg_stale_edges[DTG_STALE_NBINS - 1] = {0.01, 0.03, 0.1, 0.3, 1.0};
-  static long long dtg_stale_hist[DTG_STALE_NBINS] = {0, 0, 0, 0, 0, 0};
-  static double dtg_stale_sum_rel = 0.0;
 
   t_mark = MPI_Wtime();
   std::vector<double> local_DTG((size_t)Sp->NumPart, 0.0);
   long long n_dtg_refreshed = 0, n_dtg_cached = 0, dtg_queries_sent = 0;
   double t_dtg_start = MPI_Wtime();
-  if((All.DustEnableCoagulation || All.DustEnableShattering) && DustLocalDTGMethod == 1) {
+  if(All.DustEnableCoagulation || All.DustEnableShattering) {
     // Cell columns, each grain recomputed every DTG_MAX_AGE calls, staggered.
     // Audits at 1024^3 (2026-12-03) showed the sphere value changes from one
     // call to the next by >10% for 10-40% of grains (superparticles crossing
@@ -4394,94 +4370,6 @@ void update_dust_dynamics(simparticles *Sp, double dt, MPI_Comm Communicator)
         dp.DTGRefRadius = 0.0f;
       }
     }
-  } else if(All.DustEnableCoagulation || All.DustEnableShattering) {
-    std::vector<double> refresh_radius((size_t)Sp->NumPart, 0.0);
-    std::vector<char> had_valid_cache((size_t)Sp->NumPart, 0);
-    for(int i = 0; i < Sp->NumPart; i++) {
-      if(Sp->P[i].getType() != DUST_PARTICLE_TYPE) continue;
-      dust_data &dp = Sp->DustP[i];
-      if(!(coagulation_radius_by_particle[i] > 0.0)) {
-        dp.LocalDTG = 0.0f;
-        dp.DTGAge = 0;
-        continue;
-      }
-      const bool valid = isfinite(dp.LocalDTG) && dp.LocalDTG > 0.0f &&
-                         dp.DTGAge >= 0;
-      had_valid_cache[i] = valid;
-      if(valid && dp.DTGAge < DTG_REFRESH_INTERVAL - 1) {
-        local_DTG[i] = dp.LocalDTG;
-        dp.DTGAge++;
-        n_dtg_cached++;
-      } else {
-        refresh_radius[i] = coagulation_radius_by_particle[i];
-        n_dtg_refreshed++;
-      }
-    }
-
-    // Collective: every task must call the D/G estimate, even with nothing to refresh.
-    std::vector<double> fresh_DTG;
-    TIMER_START(CPU_DUST_DTG);
-    // Two ways to decide which tasks a D/G query goes to.  Occupancy routing
-    // pays a fixed cost per task to share the table of occupied cells;
-    // bounding-box routing gets more expensive as the number of tasks grows.
-    // On 24 ranks bounding-box routing was faster (0.08 vs 0.13 s per call), so
-    // occupancy routing is used only from DTG_OCCUPANCY_MIN_TASKS ranks up.
-    // The environment variable CG_DTG_ROUTING=bbox|occupancy forces either one.
-    // Both give bit-identical results.
-    static int use_occupancy = -1;
-    if(use_occupancy < 0) {
-      int n_task = 1;
-      MPI_Comm_size(Communicator, &n_task);
-      const char *env = getenv("CG_DTG_ROUTING");
-      if(env && strcmp(env, "occupancy") == 0)      use_occupancy = 1;
-      else if(env && strcmp(env, "bbox") == 0)      use_occupancy = 0;
-      else use_occupancy = n_task >= DTG_OCCUPANCY_MIN_TASKS ? 1 : 0;
-      if(All.ThisTask == 0)
-        printf("[DTG_ROUTE] %s routing of D/G queries on %d ranks\n",
-               use_occupancy ? "occupancy" : "bounding-box", n_task);
-    }
-    estimate_local_dust_to_gas_ratio(Sp, refresh_radius, Communicator, fresh_DTG,
-                                     use_occupancy == 1, &dtg_queries_sent);
-
-    // Self-check on the first 3 calls: run the other routing too; the two must
-    // agree bit for bit, since occupancy routing only skips tasks that would add 0.
-    static int route_verify_remaining = 3;
-    if(route_verify_remaining > 0) {
-      route_verify_remaining--;
-      std::vector<double> bbox_DTG;
-      long long bbox_sent = 0;
-      estimate_local_dust_to_gas_ratio(Sp, refresh_radius, Communicator, bbox_DTG,
-                                       use_occupancy != 1, &bbox_sent);
-      long long counts[3] = {0, dtg_queries_sent, bbox_sent};
-      for(int i = 0; i < Sp->NumPart; i++)
-        if(refresh_radius[i] > 0.0 &&
-           memcmp(&fresh_DTG[i], &bbox_DTG[i], sizeof(double)) != 0)
-          counts[0]++;
-      long long sums[3];
-      MPI_Reduce(counts, sums, 3, MPI_LONG_LONG, MPI_SUM, 0, Communicator);
-      if(All.ThisTask == 0)
-        printf("[DTG_ROUTE_VERIFY] %s routing vs the other: %lld differing D/G values; "
-               "queries sent %lld vs %lld\n",
-               use_occupancy ? "occupancy" : "bounding-box", sums[0], sums[1], sums[2]);
-    }
-    TIMER_STOP(CPU_DUST_DTG);
-
-    for(int i = 0; i < Sp->NumPart; i++) {
-      if(!(refresh_radius[i] > 0.0)) continue;
-      local_DTG[i] = fresh_DTG[i];
-      dust_data &dp = Sp->DustP[i];
-      // Staleness: how far D/G drifted over one full refresh interval.
-      if(had_valid_cache[i] && isfinite(fresh_DTG[i]) && fresh_DTG[i] > 0.0) {
-        const double rel = std::fabs(fresh_DTG[i] - dp.LocalDTG) / dp.LocalDTG;
-        int bin = 0;
-        while(bin < DTG_STALE_NBINS - 1 && rel >= dtg_stale_edges[bin]) bin++;
-        dtg_stale_hist[bin]++;
-        dtg_stale_sum_rel += rel;
-      }
-      dp.LocalDTG = (isfinite(fresh_DTG[i]) && fresh_DTG[i] > 0.0)
-                        ? (float)fresh_DTG[i] : 0.0f;
-      dp.DTGAge = had_valid_cache[i] ? 0 : i % DTG_REFRESH_INTERVAL;
-    }
   }
   double t_dtg_local = MPI_Wtime() - t_dtg_start;
   t_phase[1] += MPI_Wtime() - t_mark;
@@ -4504,10 +4392,10 @@ void update_dust_dynamics(simparticles *Sp, double dt, MPI_Comm Communicator)
            t_dtg_sum / n_tasks_dtg,
            global_count,
            dtg_counts_sum[0], dtg_counts_sum[1],
-           DustLocalDTGMethod == 1 ? "cells_received" : "queries_sent", dtg_counts_sum[2],
+           "cells_received", dtg_counts_sum[2],
            dtg_counts_sum[0] > 0 ? (double)dtg_counts_sum[2] / dtg_counts_sum[0] : 0.0);
 
-  if(DustLocalDTGMethod == 1 && dust_call_count % 10 == 0)
+  if(dust_call_count % 10 == 0)
     {
       double st_max[5];
       MPI_Reduce(dtg_col_stage_time, st_max, 5, MPI_DOUBLE, MPI_MAX, 0, Communicator);
@@ -4515,23 +4403,6 @@ void update_dust_dynamics(simparticles *Sp, double dt, MPI_Comm Communicator)
         printf("[DTG_COL_STAGES|Step=%d] max over tasks [s]: mask=%.3f bin+homes=%.3f fetch=%.3f sums=%.3f total=%.3f\n",
                All.NumCurrentTiStep, st_max[0], st_max[1], st_max[2], st_max[3], st_max[4]);
     }
-
-  if(dust_call_count % 10 == 0) {
-    long long stale_sum[DTG_STALE_NBINS];
-    double stale_rel_sum = 0.0;
-    MPI_Reduce(dtg_stale_hist, stale_sum, DTG_STALE_NBINS, MPI_LONG_LONG, MPI_SUM, 0,
-               Communicator);
-    MPI_Reduce(&dtg_stale_sum_rel, &stale_rel_sum, 1, MPI_DOUBLE, MPI_SUM, 0, Communicator);
-    long long n_stale = 0;
-    for(int b = 0; b < DTG_STALE_NBINS; b++) n_stale += stale_sum[b];
-    if(All.ThisTask == 0 && n_stale > 0)
-      printf("[DTG_STALENESS] after %d calls (cumulative, n=%lld): mean |dDTG|/DTG=%.3f  "
-             "<1%%=%.1f%% 1-3%%=%.1f%% 3-10%%=%.1f%% 10-30%%=%.1f%% 30-100%%=%.1f%% >100%%=%.1f%%\n",
-             DTG_REFRESH_INTERVAL, n_stale, stale_rel_sum / n_stale,
-             100.0 * stale_sum[0] / n_stale, 100.0 * stale_sum[1] / n_stale,
-             100.0 * stale_sum[2] / n_stale, 100.0 * stale_sum[3] / n_stale,
-             100.0 * stale_sum[4] / n_stale, 100.0 * stale_sum[5] / n_stale);
-  }
 
   // ── Main dust loop ────────────────────────────────────────────────────────
   // process_dust runs every dust process for grain i against its gas particle.
@@ -5173,11 +5044,9 @@ static inline double shock_size_factor(double a_nm)
  * STEPS (numbered as in the code below):
  *   1. From the local gas density, get the physical shock radius R_phys and
  *      the shock speed v_shock from Sedov-Taylor at t = 0.3 Myr.
- *      DustShockEnergyLinear = 1 (default): the event's energy E is N = E/1e51
- *      separate supernovae; r_1 and v_shock come from one 1e51 erg blast and
- *      R_phys = N^(1/3) r_1, so the destroyed volume is linear in E.
- *      DustShockEnergyLinear = 0: one blast of energy E (volume ~ E^0.6), so
- *      splitting the same energy into more events destroys more dust.
+ *      The event's energy E is N = E/1e51 separate supernovae; r_1 and
+ *      v_shock come from one 1e51 erg blast and R_phys = N^(1/3) r_1, so the
+ *      destroyed volume is linear in E.
  *   2. Convert R_phys to comoving code units, R_code = R_phys h / a. Search radius
  *      R_search = max(R_code, min(2 × dust hash cell size, 3 code units)).
  *   3. Find all dust within R_search.
@@ -5196,10 +5065,10 @@ static inline double shock_size_factor(double a_nm)
  * WHY IT DOES NOT DEPEND ON RESOLUTION:
  *   Coarse runs find few grains but f_vol ~ 1 (cell about the shock size).
  *   Fine runs find many grains but f_vol << 1. Either way the destroyed mass
- *   comes out the same, provided the shock volume is linear in the energy
- *   (energy-linear mode). Higher resolution splits the SN energy into more,
- *   smaller events; with DustShockEnergyLinear = 0 that alone raised the
- *   destroyed dust by ~2x per factor-2 step in resolution.
+ *   comes out the same, because the shock volume is linear in the energy.
+ *   Higher resolution splits the SN energy into more, smaller events; v1.2's
+ *   single blast of energy E (volume ~ E^0.6) therefore raised the destroyed
+ *   dust by ~2x per factor-2 step in resolution.
  *
  * IMPORTANT: v_shock always comes from R_phys, never from R_search. Using the
  * larger search radius would lower v by ~(R_search/R_phys)^(3/2) >> 1 and push
@@ -5250,29 +5119,20 @@ void erode_dust_from_sn_shocks_batch(simparticles *Sp, const std::vector<DustSho
     // DustShockAmbientDensity (hydrogen atoms per cm^3).
     const double rho_sedov = std::min(gas_density_cgs, All.DustShockAmbientDensity * PROTONMASS);
     Shock &s = shock[e];
-    if(DustShockEnergyLinear)
-      {
-        // Energy-linear mode: the event carries N = E / 1e51 erg supernovae.
-        // Each is treated as its own Sedov blast (radius r_1, speed v_1 at
-        // 0.3 Myr), and the destroyed volume is N times one blast's volume,
-        // i.e. an effective radius N^(1/3) r_1.  The destroyed mass is then
-        // linear in the SN energy, so splitting the same energy into more,
-        // smaller feedback events (higher resolution) destroys the same dust.
-        // With the default mode the volume grows only as E^0.6 per event.
-        const double E1    = 1.0e51;
-        const double n_sn  = sn_energy_erg / E1;
-        const double r1    = std::max(calculate_sn_shock_radius(E1, rho_sedov, 0.3), 0.001);  // 1 pc floor
-        s.v                = calculate_sedov_velocity_from_radius(r1, rho_sedov, E1);
-        s.r_phys           = r1 * cbrt(n_sn);
-      }
-    else
-      {
-        s.r_phys = std::max(calculate_sn_shock_radius(sn_energy_erg, rho_sedov, 0.3), 0.001);  // 1 pc floor
-        // Speed from the PHYSICAL radius, same energy and density: R(t) and v(R)
-        // only form a valid Sedov-Taylor pair when computed together. The larger
-        // search radius would drop v below the destruction thresholds.
-        s.v = calculate_sedov_velocity_from_radius(s.r_phys, rho_sedov, sn_energy_erg);
-      }
+    // The event carries N = E / 1e51 erg supernovae.  Each is treated as its
+    // own Sedov blast (radius r_1, speed v_1 at 0.3 Myr), and the destroyed
+    // volume is N times one blast's volume, i.e. an effective radius
+    // N^(1/3) r_1.  The destroyed mass is then linear in the SN energy, so
+    // splitting the same energy into more, smaller feedback events (higher
+    // resolution) destroys the same dust.  (v1.2 used one blast of energy E,
+    // whose volume grows only as E^0.6.)
+    {
+      const double E1   = 1.0e51;
+      const double n_sn = sn_energy_erg / E1;
+      const double r1   = std::max(calculate_sn_shock_radius(E1, rho_sedov, 0.3), 0.001);  // 1 pc floor
+      s.v               = calculate_sedov_velocity_from_radius(r1, rho_sedov, E1);
+      s.r_phys          = r1 * cbrt(n_sn);
+    }
     // The Sedov radius is in physical kpc, but the search sphere and the
     // tree walk are in code units (comoving h^-1 kpc): convert with h/a.
     // The 3-unit cap limits only the resolution floor (2 cells), never the

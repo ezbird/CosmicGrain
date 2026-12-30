@@ -14,9 +14,8 @@ every yield is normalized to the stored `StellarBirthMass`.
   budget in four equal tranches spanning 9–40 Myr; at most one overdue tranche
   fires per feedback call.
 - **AGB** mass return uses IMF-integrated MESA yield tables (`AGBYieldFile`).
-  CosmicGrain requires `AGBFeedbackMode 2` (age-dependent return of the total
-  ejecta mass, metals plus hydrogen/helium, including AGB dust) and stops
-  otherwise. Returns are made every `AGBFeedbackIntervalMyr` of stellar age.
+  The return is age-dependent and covers the total ejecta mass (metals plus
+  hydrogen/helium, including AGB dust). Returns are made every `AGBFeedbackIntervalMyr` of stellar age.
 - **LRN** dust is injected once, with the first SNII tranche.
 - **SNIa** are not modeled.
 

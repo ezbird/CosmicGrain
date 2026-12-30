@@ -14,7 +14,7 @@ mpirun -np <N> ./CosmicGrain param.txt 1
 
 Use the same MPI task count, and in practice the same executable, as the run
 that wrote the restart set. CosmicGrain prefixes the restart payload with a
-check of `AGBFeedbackMode` and of the sizes of the global, particle, and SPH
+check of the AGB model version and of the sizes of the global, particle, and SPH
 data structures; a binary whose layout differs stops with *"Incompatible AGB
 restart memory layout"*. To change the task count, binary, or machine, use a
 snapshot restart.

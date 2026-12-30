@@ -56,7 +56,7 @@ REPO_ROOT  = SCRIPT_DIR.parent
 BASE_FILE  = REPO_ROOT / "params" / "param_base.txt"
 OUTPUT_DIR = REPO_ROOT / "params"
 
-# ── Dust switch names (must match order in param_base.txt) ────────────────────
+# ── Dust switch names (optional in param_base.txt; written by the generator when overridden) ──
 ALL_SWITCHES = [
     "DustEnableCreation",
     "DustEnableCooling",

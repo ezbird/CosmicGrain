@@ -202,6 +202,5 @@ DustEnableRadiationPressure    1  % 0=off, 1=on
 StarformationDebugLevel  0
 FeedbackDebugLevel       0
 DustDebugLevel           0
-SpatialHashDebugLevel    0
 CheckpointDebugLevel     0      % if sim is hanging or crashing unexpectely, these prints can help navigate what process ran last
 %-----------------------------------------------------------------

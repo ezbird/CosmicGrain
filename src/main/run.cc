@@ -84,9 +84,9 @@ void sim::run(void)
      std::getenv("CG_AGB_SYNC_TEST_TIMESTEPS") || std::getenv("CG_RC1_NEIGHBOR_MODE") ||
      std::getenv("CG_RC1_PERF_CALL_LIMIT"))
     Terminate("Diagnostic test switches are forbidden in the production build");
-// The feedback and dust model is validated for cosmological runs with AGB mode 2.
-if(!All.ComovingIntegrationOn || All.AGBFeedbackMode != 2)
-  Terminate("CosmicGrain requires cosmological integration and AGB mode 2");
+// The feedback and dust model is validated for cosmological runs.
+if(!All.ComovingIntegrationOn)
+  Terminate("CosmicGrain requires cosmological integration (ComovingIntegrationOn 1)");
 
 // The calibrated runs start at z=99 (TimeBegin 0.01) and end at z=0.  Other
 // start or end times are allowed (partial runs, tests) but are not the
@@ -433,12 +433,12 @@ void sim::configure_dust_update_cadence(void)
   MPI_Bcast(&DustUpdateCadence, 1, MPI_INT, 0, Communicator);
   MPI_Bcast(&DustShatteringFragmentSlope, 1, MPI_DOUBLE, 0, Communicator);
   MPI_Bcast(&DustShatteringMach, 1, MPI_DOUBLE, 0, Communicator);
-  MPI_Bcast(&DustLocalDTGMethod, 1, MPI_INT, 0, Communicator);
   MPI_Bcast(&DustShatteringMaxFragmentFraction, 1, MPI_DOUBLE, 0, Communicator);
   MPI_Bcast(&DustSNIIInitialRadius, 1, MPI_DOUBLE, 0, Communicator);
   MPI_Bcast(&DustSNIISizeSigmaDex, 1, MPI_DOUBLE, 0, Communicator);
   MPI_Bcast(&DustAGBInitialRadius, 1, MPI_DOUBLE, 0, Communicator);
   MPI_Bcast(&DustAGBSizeSigmaDex, 1, MPI_DOUBLE, 0, Communicator);
+  MPI_Bcast(&CGRandomSeed, 1, MPI_INT, 0, Communicator);
 
   if(DustUpdateCadence < 1 || DustUpdateCadence > 1000000)
     Terminate(
@@ -454,11 +454,6 @@ void sim::configure_dust_update_cadence(void)
               DustShatteringMach);
   if(ThisTask == 0)
     printf("[DUST_FLAGS] DustShatteringMach = %g\n", DustShatteringMach);
-  if(DustLocalDTGMethod != 0 && DustLocalDTGMethod != 1)
-    Terminate("Invalid DustLocalDTGMethod=%d; expected 0 (particle sphere) or 1 (cell columns)", DustLocalDTGMethod);
-  if(ThisTask == 0)
-    printf("[DUST_FLAGS] DustLocalDTGMethod = %d (%s)\n", DustLocalDTGMethod,
-           DustLocalDTGMethod == 1 ? "cell columns, every dust call" : "particle sphere, refreshed every 10 calls");
   if(!std::isfinite(DustShatteringMaxFragmentFraction) ||
      !(DustShatteringMaxFragmentFraction > 0.0) ||
      !(DustShatteringMaxFragmentFraction < 1.0))
