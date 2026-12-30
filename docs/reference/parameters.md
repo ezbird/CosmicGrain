@@ -1,21 +1,36 @@
 # Runtime Parameters
 
 All runtime parameters are registered in `register_parameters()` in
-`src/data/allvars.cc` and parsed by `src/io/parameters.cc`. Every registered
-tag must appear exactly once in the parameter file: a missing tag, a repeated
-tag, or an unknown tag stops the run. There are therefore no code defaults; the
-**Default** column below gives the v1.2.0 values in `params/param_base.txt`.
+`src/data/allvars.cc` and parsed by `src/io/parameters.cc`. A tag may appear
+only once, and an unknown tag stops the run. Most tags are required. Those
+marked **Optional** may be left out: they are experiment switches, diagnostics
+and numerical details that a new user should not need, and a missing one takes
+the default in this table (the list is `CgOptionalParams` in
+`src/io/parameters.cc`). For required tags the **Default** column gives the
+value in `params/param_base.txt`.
 `scripts/generate_params.py` overrides the resolution-dependent entries
 (softenings, `MaxSizeTimestep`, `MinimumComovingHydroSoftening`,
 `CritPhysDensity`, the dust calibrations, particle counts, collision and shock
-densities). Each run writes the values it used to `<parameterfile>-usedvalues`.
+densities). Each run writes every value it used, defaults included, to
+`parameters-usedvalues` in the output directory.
+
+## Removed in v1.3.0
+
+These are no longer parameters. An old parameter file that still contains them
+runs; the line is ignored with a note.
+
+| Parameter | Now |
+| --- | --- |
+| `DustShockEnergyLinear` | SN-shock destruction is always linear in SN energy (each event is N = E/10⁵¹ erg single-SN blasts); the v1.2 single blast was resolution-dependent |
+| `DustLocalDTGMethod` | Local D/G always from cell columns |
+| `AGBFeedbackMode` | Always 2 (age-dependent return of total AGB ejecta), the only supported model |
+| `SpatialHashDebugLevel` | Was never used |
 
 ## Start-up checks
 
 `src/main/run.cc` enforces the validated configuration:
 
-- `ComovingIntegrationOn` must be 1 and `AGBFeedbackMode` must be 2, otherwise
-  the run stops.
+- `ComovingIntegrationOn` must be 1, otherwise the run stops.
 - `TimeBegin` other than 0.01 (z = 99) or `TimeMax` other than 1 (z = 0) only
   prints a warning. A snapshot restart requires `0 < TimeBegin < TimeMax`.
 - `DustUpdateCadence` must be in [1, 1 000 000];
@@ -29,19 +44,18 @@ densities). Each run writes the values it used to `<parameterfile>-usedvalues`.
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `DustUpdateCadence` | 7 | Run dust microphysics every N global sync points; the elapsed physical time is accumulated and flushed before snapshots |
-| `DustEnableCreation` | 1 | Stellar dust creation (SNII, AGB, LRN) |
-| `DustEnableDrag` | 1 | Gas–dust drag |
-| `DustEnableGrowth` | 1 | Accretion of gas-phase metals |
-| `DustEnableClumping` | 2 | Sub-grid density model for coagulation, shattering and growth: 0 off; 1 legacy clumping tiers with the `DustCollisionDensityThresh` switch; 2 Blitz & Rosolowsky (2006) dense phase at n_dense = 100 cm⁻³; 3 as 2 but n_dense = (P/k)/100 K |
-| `DustEnableCoagulation` | 1 | Coagulation |
-| `DustEnableShattering` | 1 | Shattering |
-| `DustEnableSputtering` | 1 | Thermal sputtering |
-| `DustEnableShockDestruction` | 1 | SN-shock destruction |
-| `DustEnableAstration` | 1 | Dust removal by star formation |
-| `DustEnableRadiationPressure` | 1 | Radiation pressure from young stars |
-| `DustEnableCooling` | 1 | Gas–grain thermal coupling |
-| `DustDebugLevel` | 0 | Dust diagnostic verbosity |
-| `DustLocalDTGMethod` | 1 | Optional. Local D/G estimator: 1 cell columns, refreshed every dust call; 0 the older particle sphere with a 10-call cache |
+| `DustEnableCreation` | 1 | Optional. Stellar dust creation (SNII, AGB, LRN) |
+| `DustEnableDrag` | 1 | Optional. Gas–dust drag |
+| `DustEnableGrowth` | 1 | Optional. Accretion of gas-phase metals |
+| `DustEnableClumping` | 2 | Optional. Sub-grid density model for coagulation, shattering and growth: 0 off; 1 legacy clumping tiers with the `DustCollisionDensityThresh` switch; 2 Blitz & Rosolowsky (2006) dense phase at n_dense = 100 cm⁻³; 3 as 2 but n_dense = (P/k)/100 K |
+| `DustEnableCoagulation` | 1 | Optional. Coagulation |
+| `DustEnableShattering` | 1 | Optional. Shattering |
+| `DustEnableSputtering` | 1 | Optional. Thermal sputtering |
+| `DustEnableShockDestruction` | 1 | Optional. SN-shock destruction |
+| `DustEnableAstration` | 1 | Optional. Dust removal by star formation |
+| `DustEnableRadiationPressure` | 1 | Optional. Radiation pressure from young stars |
+| `DustEnableCooling` | 1 | Optional. Gas–grain thermal coupling |
+| `DustDebugLevel` | 0 | Optional. Dust diagnostic verbosity (1 adds per-event lines used by some analysis scripts) |
 
 `begrun.cc` prints the state of every switch at start-up.
 
@@ -60,10 +74,10 @@ densities). Each run writes the values it used to `<parameterfile>-usedvalues`.
 | `DustSNIISizeSigmaDex` | 0.2 | Log-normal dispersion of SNII radii, dex (0 = fixed radius) |
 | `DustAGBInitialRadius` | 100 | Median AGB injection radius, nm |
 | `DustAGBSizeSigmaDex` | 0.2 | Log-normal dispersion of AGB radii, dex (0 = fixed radius) |
-| `DustVelocitySNII` / `AGB` / `LRN` | 30 / 10 / 20 | Radial birth kick, km s⁻¹ |
-| `DustOffsetMinSNII`, `DustOffsetMaxSNII` | 0.02, 0.10 | SNII spawn-offset range, kpc |
-| `DustOffsetMinAGB`, `DustOffsetMaxAGB` | 0.01, 0.05 | AGB spawn-offset range, kpc |
-| `DustOffsetMinLRN`, `DustOffsetMaxLRN` | 0.01, 0.05 | LRN spawn-offset range, kpc |
+| `DustVelocitySNII` / `AGB` / `LRN` | 30 / 10 / 20 | Optional. Radial birth kick, km s⁻¹ |
+| `DustOffsetMinSNII`, `DustOffsetMaxSNII` | 0.02, 0.10 | Optional. SNII spawn-offset range, kpc |
+| `DustOffsetMinAGB`, `DustOffsetMaxAGB` | 0.01, 0.05 | Optional. AGB spawn-offset range, kpc |
+| `DustOffsetMinLRN`, `DustOffsetMaxLRN` | 0.01, 0.05 | Optional. LRN spawn-offset range, kpc |
 
 Injection radii are clipped to [`DustMinGrainSize`, `DustMaxGrainSize`]; LRN
 grains are injected at a fixed 10 nm. The particle counts set the numerical
@@ -80,21 +94,20 @@ larger = slower).
 | `DustShatteringCalibration` | 0.10 | Multiplier on the Trayford et al. Eq. 9 shattering timescale; τ_sh ≈ 54 Myr × value for a = 0.1 µm, D/G = 0.01, n_H = 1 cm⁻³ (≈ 5.4 Myr); 1 Myr floor, no upper cap |
 | `DustShatteringMach` | 1 | Optional. Turbulent Mach number in the grain-velocity gate (Hirashita & Aoyama 2019 Eq. 18); the smallest radius that can shatter scales as M⁻³ |
 | `DustGrowthCalibration` | 1.12 | Multiplier on both HK11 accretion timescales (carbonaceous, silicate) |
-| `DustAstrationCalibration` | 1.0 | Astration removes m★ × local D/G × value, with D/G from dust and gas in the same sphere; 1 is physical |
+| `DustAstrationCalibration` | 1.0 | Optional. Astration removes m★ × local D/G × value, with D/G from dust and gas in the same sphere; 1 is physical |
 | `DustShatteringFragmentSlope` | 3.3 | Fragment slope q, dN/da ∝ a^−q |
-| `DustShatteringMaxFragmentFraction` | 0.80 | Largest fragment radius as a fraction of the parent radius |
-| `DustCollisionDensityThresh` | 15 | cm⁻³. Legacy mode (`DustEnableClumping` 0 or 1) only: coagulation at clumped n_eff ≥ value, shattering at n_eff ≤ value. Not used in modes 2 and 3 |
+| `DustShatteringMaxFragmentFraction` | 0.80 | Optional. Largest fragment radius as a fraction of the parent radius |
+| `DustCollisionDensityThresh` | 15 | Optional. cm⁻³. Legacy mode (`DustEnableClumping` 0 or 1) only: coagulation at clumped n_eff ≥ value, shattering at n_eff ≤ value. Not used in modes 2 and 3 |
 | `DustThermalSputteringTemp` | 5e5 | K; sputtering above, no accretion above |
-| `DustShockAmbientDensity` | 0.5 | cm⁻³; cap on the ambient density in the Sedov shock radius (higher = smaller radius, less destruction) |
-| `DustShockEnergyLinear` | 1 | Optional. 1 = SN-shock destroyed volume linear in SN energy (the event is N = E/10⁵¹ erg single-SN blasts); 0 = one blast of the event energy (v1.2.0; resolution-dependent) |
-| `DustMinGrainSize`, `DustMaxGrainSize` | 1, 1000 | Grain-radius limits, nm, shared by all processes |
+| `DustShockAmbientDensity` | 0.5 | cm⁻³; cap on the ambient density in the Sedov shock radius (higher = smaller radius, less destruction). Each event is treated as N = E/10⁵¹ erg single-SN blasts, so the destroyed mass is linear in SN energy |
+| `DustMinGrainSize`, `DustMaxGrainSize` | 1, 1000 | Optional. Grain-radius limits, nm, shared by all processes |
 
 ### Thermal and radiation coupling
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `DustAccommodationCoeff` | 0.3 | Gas–grain thermal accommodation coefficient |
-| `DustRadiationPressureEfficiency` | 1.0 | Scaling of the radiation-pressure acceleration |
+| `DustAccommodationCoeff` | 0.3 | Optional. Gas–grain thermal accommodation coefficient |
+| `DustRadiationPressureEfficiency` | 1.0 | Optional. Scaling of the radiation-pressure acceleration |
 
 ## Star formation and feedback
 
@@ -109,9 +122,8 @@ larger = slower).
 | `HypernovaFraction` | 0.5 | Hypernova fraction of massive stars |
 | `SNIIYieldFile`, `HypernovaYieldFile` | `data/*_kobayashi2006.txt` | Massive-star yield tables |
 | `AGBYieldFile` | `data/agb_yields_huscher2025.txt` | AGB yield table |
-| `AGBFeedbackMode` | 2 | Must be 2: age-dependent return of total AGB ejecta (metals, gas, dust) |
-| `AGBFeedbackIntervalMyr` | 5 | Minimum stellar-age step between AGB releases, Myr |
-| `StarformationDebugLevel`, `FeedbackDebugLevel` | 0 | Diagnostic verbosity |
+| `AGBFeedbackIntervalMyr` | 5 | Optional. Minimum stellar-age step between AGB releases, Myr |
+| `StarformationDebugLevel`, `FeedbackDebugLevel` | 0 | Optional. Diagnostic verbosity |
 | `TreecoolFile`, `MetalcoolFile` | `data/TREECOOL_fg_dec11`, `data/METALCOOL` | UV background and metal-cooling tables (`COOLING`) |
 
 ## Additions to GADGET-4 numerics
@@ -119,11 +131,10 @@ larger = slower).
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `CourantFac_z20`, `_z10`, `_z2`, `_z0` | 0.5, 0.4, 0.3, 0.2 | Courant factor for z > 20, 20–10, 10–2 and < 2; replaces `CourantFac` during the run |
-| `RandomSeed` | 0 | Optional. Seed of the dust random-number generator. Draws are keyed on the grain, not the MPI task, so a run is reproducible at any rank count; change the seed to make independent realizations |
+| `RandomSeed` | 0 | Optional. Seed of the random draws for star formation, feedback and dust. Draws are keyed on particles, not MPI tasks; change the seed to make independent realizations of a run |
 | `MinGasHsml` | 0 | Smoothing-length floor; a resolution choice, not a dust calibration |
 | `MaxGasHsml` | 1000 | Smoothing-length ceiling |
-| `CheckpointDebugLevel` | 0 | 1 prints and barriers at main-loop checkpoints to locate hangs |
-| `SpatialHashDebugLevel` | 0 | Registered but currently unused |
+| `CheckpointDebugLevel` | 0 | Optional. 1 prints and barriers at main-loop checkpoints to locate hangs |
 
 ## Standard GADGET-4 parameters
 

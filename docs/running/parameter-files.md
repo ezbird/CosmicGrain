@@ -29,13 +29,17 @@ values were rescaled by 1/h and several defaults changed.
 - softening classes for gas, dark matter, stars, and dust
 - neighbor count and hydrodynamic kernel settings
 - star-formation and feedback parameters
-- all dust enable flags and calibration values
+- dust calibration values (the process switches are optional and default to on)
 - memory, restart interval, CPU limit, and group-finding cadence
 
-The code stops at startup unless `ComovingIntegrationOn 1` and
-`AGBFeedbackMode 2`. It prints a `WARNING` if `TimeBegin` ≠ 0.01 or
+The code stops at startup unless `ComovingIntegrationOn 1`. It prints a `WARNING` if `TimeBegin` ≠ 0.01 or
 `TimeMax` ≠ 1, because the calibrated runs cover z = 99 to 0; partial runs may
 use other values. A snapshot restart requires 0 < `TimeBegin` < `TimeMax`.
+
+Optional parameters (experiment switches, diagnostics, numerical details; see
+the [parameter reference](../reference/parameters.md)) may be left out and take
+their defaults; `parameters-usedvalues` in the output directory lists every
+value a run used. Parameters removed in v1.3.0 are ignored with a note.
 
 The `[DUST_FLAGS]` line printed at the first dust update must match the
 intended physics. Missing or misspelled parameter names should be corrected

@@ -42,7 +42,7 @@ static constexpr double SOLAR_METAL_FRAC_FE = 0.0862;
 struct global_data_all_processes : public parameters
 {
 
-int SpatialHashDebugLevel;  // 0=off, 1=detailed output
+int SpatialHashDebugLevel;  // unused; no longer a parameter (v1.3.0), kept for the restart layout
 int CheckpointDebugLevel;   // 0=off, 1=detailed output
 
 #if defined(COOLING)
@@ -52,7 +52,7 @@ int CheckpointDebugLevel;   // 0=off, 1=detailed output
 
 #ifdef FEEDBACK
   int FeedbackDebugLevel;  // 0=off, 1=detailed output
-  int AGBFeedbackMode;      // 0=legacy, 1=age-dependent metals, 2=age-dependent total mass
+  int AGBFeedbackMode;      // always 2 (age-dependent total ejecta); set in begrun, no longer a parameter. Kept for the restart layout
   double AGBFeedbackIntervalMyr; // minimum stellar-age increment between updates
   char AGBYieldFile[MAXLEN_PATH];
   char SNIIYieldFile[MAXLEN_PATH];
@@ -463,8 +463,6 @@ extern int CGRandomSeed;
 extern int DustUpdateCadence;
 extern double DustShatteringFragmentSlope;
 extern double DustShatteringMach;
-extern int DustShockEnergyLinear;
-extern int DustLocalDTGMethod;
 extern double DustShatteringMaxFragmentFraction;
 extern double DustSNIIInitialRadius;
 extern double DustSNIISizeSigmaDex;

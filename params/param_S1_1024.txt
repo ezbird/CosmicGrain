@@ -145,7 +145,6 @@ MinEgySpec            0     % default: 0; 0.1 would be gas floor corresponding t
                             % Recommended to leave at 0 to use the Jeans pressure floor in CosmicGrain (cooling.cc)
 
 %---- Age-dependent AGB stellar feedback ------------------------------------
-AGBFeedbackMode          2    % 0=legacy one-time AGB enrichment; 1=age-dependent metal-mass return; 2=age-dependent total ejecta mass return (metals + non-metal gas), including AGB dust
 AGBFeedbackIntervalMyr   5    % Myr; minimum stellar-age increment between AGB enrichment updates; accumulated yields are released over each interval (final update allowed at z=0)
 
 %---- Dust model parameters --------------------------------------------------
@@ -206,6 +205,5 @@ DustEnableRadiationPressure    0  % 0=off, 1=on
 StarformationDebugLevel  0
 FeedbackDebugLevel       0
 DustDebugLevel           0
-SpatialHashDebugLevel    0
 CheckpointDebugLevel     0      % if sim is hanging or crashing unexpectely, these prints can help navigate what process ran last
 %-----------------------------------------------------------------

@@ -4,10 +4,10 @@
 
 | Message | Fix |
 |---|---|
-| `CosmicGrain requires cosmological integration and AGB mode 2` | Set `ComovingIntegrationOn 1` and `AGBFeedbackMode 2`. |
+| `CosmicGrain requires cosmological integration` | Set `ComovingIntegrationOn 1`. |
 | `Diagnostic test switches are forbidden in the production build` | Unset the `CG_AGB_*` / `CG_RC1_*` test variables. |
 | `Snapshot restart requires 0 < TimeBegin < TimeMax` | Check the snapshot time against `TimeMax`. |
-| `Incompatible AGB restart ...` | The restart set was written by a different binary or `AGBFeedbackMode`; use that binary or a snapshot restart. |
+| `Incompatible AGB restart ...` | The restart set was written by a different binary; use that binary or a snapshot restart. |
 | `... larger than MAX_NUMBER_OF_RANKS_WITH_SHARED_MEMORY=64` | Multi-node run: rebuild with `NUMBER_OF_MPI_LISTENERS_PER_NODE=3`. |
 | `WARNING: TimeBegin=...` / `WARNING: TimeMax=...` | Informational: the run is not the calibrated z = 99 → 0 setup. |
 

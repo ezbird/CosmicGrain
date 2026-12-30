@@ -142,6 +142,10 @@ void sim::begrun1(const char *parameterFile)
 
   int errorFlag = All.read_parameter_file(parameterFile); /* ... read in parameters for this run on task 0*/
 
+#ifdef FEEDBACK
+  All.AGBFeedbackMode = 2; /* the only supported AGB model (age-dependent return of total ejecta); was a parameter before v1.3.0 */
+#endif
+
   if(ThisTask == 0)
     {
       int n = strlen(All.OutputDir);

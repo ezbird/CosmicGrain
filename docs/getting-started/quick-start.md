@@ -23,8 +23,7 @@ IC). The complete IC suite should already have passed
 `validate_music2_ic_suite.py`; do not rescan all 48 files for each smoke
 test.
 
-The code stops at startup unless `ComovingIntegrationOn 1` and
-`AGBFeedbackMode 2`. `TimeBegin` other than 0.01 or `TimeMax` other than 1
+The code stops at startup unless `ComovingIntegrationOn 1`. `TimeBegin` other than 0.01 or `TimeMax` other than 1
 only print a `WARNING`, since the calibrated runs go from z = 99 to z = 0.
 
 </div>

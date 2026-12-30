@@ -27,6 +27,61 @@
 #include "../mpi_utils/shared_mem_handler.h"
 #include "../system/system.h"
 
+/* CosmicGrain parameters that may be left out of the parameter file.  A missing
+ * one takes the default below, which is also written to parameters-usedvalues,
+ * so every run still records every value.  These are switches for experiments,
+ * debugging and numerical details that new users should not need to set. */
+struct cg_optional_param
+{
+  const char *tag;
+  double value;
+};
+static const cg_optional_param CgOptionalParams[] = {
+    {"RandomSeed", 0},
+    {"CheckpointDebugLevel", 0},
+    {"StarformationDebugLevel", 0},
+    {"FeedbackDebugLevel", 0},
+    {"AGBFeedbackIntervalMyr", 5.0},
+    {"DustDebugLevel", 0},
+    {"DustEnableCreation", 1},
+    {"DustEnableCooling", 1},
+    {"DustEnableDrag", 1},
+    {"DustEnableAstration", 1},
+    {"DustEnableSputtering", 1},
+    {"DustEnableGrowth", 1},
+    {"DustEnableClumping", 2},
+    {"DustEnableShockDestruction", 1},
+    {"DustEnableCoagulation", 1},
+    {"DustEnableShattering", 1},
+    {"DustEnableRadiationPressure", 1},
+    {"DustCollisionDensityThresh", 15.0},
+    {"DustShatteringMach", 1.0},
+    {"DustShatteringMaxFragmentFraction", 0.80},
+    {"DustAstrationCalibration", 1.0},
+    {"DustAccommodationCoeff", 0.3},
+    {"DustRadiationPressureEfficiency", 1.0},
+    {"DustMinGrainSize", 1.0},
+    {"DustMaxGrainSize", 1000.0},
+    {"DustVelocitySNII", 30.0},
+    {"DustVelocityAGB", 10.0},
+    {"DustVelocityLRN", 20.0},
+    {"DustOffsetMinSNII", 0.02},
+    {"DustOffsetMaxSNII", 0.10},
+    {"DustOffsetMinAGB", 0.01},
+    {"DustOffsetMaxAGB", 0.05},
+    {"DustOffsetMinLRN", 0.01},
+    {"DustOffsetMaxLRN", 0.05},
+};
+
+/* Parameters removed in v1.3.0.  Old parameter files that still contain them
+ * run: the line is ignored with a note. */
+static const char *CgObsoleteParams[] = {
+    "DustShockEnergyLinear", /* SN-shock destruction is always linear in SN energy */
+    "DustLocalDTGMethod",    /* local D/G always from cell columns */
+    "AGBFeedbackMode",       /* always 2, the only supported AGB model */
+    "SpatialHashDebugLevel", /* was never used */
+};
+
 void parameters::add_param(const char *name, void *buf, int type, int flag)
 {
   if(NParameters > MAX_PARAMETERS)
@@ -61,6 +116,7 @@ int parameters::read_parameter_file(const char *fname)
   char buf[bufsize];
   int param_handled[MAX_PARAMETERS];
   int errorFlag = 0;
+  int cnt       = 0; /* entries filled in ParameterSequence */
 
   for(int i = 0; i < MAX_PARAMETERS; i++)
     {
@@ -93,7 +149,6 @@ int parameters::read_parameter_file(const char *fname)
           else
             {
               printf("Obtaining parameters from file '%s':\n\n", fname);
-              int cnt = 0;
               while(!feof(fd))
                 {
                   int bufsize1 = MAXLEN_PARAM_TAG + 200;
@@ -168,8 +223,18 @@ int parameters::read_parameter_file(const char *fname)
                     }
                   else
                     {
-                      fprintf(stdout, "Error in file %s:   Tag '%s' not allowed\n", fname, buf1);
-                      errorFlag = 1;
+                      bool obsolete = false;
+                      for(const char *tag : CgObsoleteParams)
+                        if(strcmp(buf1, tag) == 0)
+                          obsolete = true;
+                      if(obsolete)
+                        fprintf(stdout, "Note: '%s' in file %s is no longer a parameter (removed in v1.3.0); ignored.\n",
+                                buf1, fname);
+                      else
+                        {
+                          fprintf(stdout, "Error in file %s:   Tag '%s' not allowed\n", fname, buf1);
+                          errorFlag = 1;
+                        }
                     }
                 }
               fclose(fd);
@@ -185,14 +250,24 @@ int parameters::read_parameter_file(const char *fname)
 
       for(int i = 0; i < NParameters; i++)
         {
-          if(param_handled[i] != 1 && (strcmp(ParametersTag[i], "DustShatteringMach") == 0 ||
-                                    strcmp(ParametersTag[i], "DustShockEnergyLinear") == 0 ||
-                                    strcmp(ParametersTag[i], "DustLocalDTGMethod") == 0 ||
-                                    strcmp(ParametersTag[i], "RandomSeed") == 0))
+          if(param_handled[i] != 1)
             {
-              /* optional; the compiled-in default applies */
-              printf("Note: '%s' not in parameter file '%s'; using the default.\n", ParametersTag[i], fname);
-              continue;
+              const cg_optional_param *opt = nullptr;
+              for(const cg_optional_param &o : CgOptionalParams)
+                if(strcmp(ParametersTag[i], o.tag) == 0)
+                  opt = &o;
+              if(opt && ParametersType[i] != PARAM_STRING)
+                {
+                  if(ParametersType[i] == PARAM_INT)
+                    *((int *)ParametersValue[i]) = (int)opt->value;
+                  else
+                    *((double *)ParametersValue[i]) = opt->value;
+                  param_handled[i]         = 1;
+                  ParameterSequence[cnt++] = i; /* recorded in parameters-usedvalues */
+                  printf("Note: '%s' not in parameter file '%s'; using the default %g.\n", ParametersTag[i], fname,
+                         opt->value);
+                  continue;
+                }
             }
           if(param_handled[i] != 1)
             {
