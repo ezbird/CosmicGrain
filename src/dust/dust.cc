@@ -5539,14 +5539,17 @@ void dust_grain_coagulation(simparticles *Sp, int dust_idx, int gas_idx, double 
  * ("accretion"), following Hirashita & Kuo (2011, HK11).
  *
  * Each dust particle is a mix of carbon (C) and silicate (sil); CF is its
- * carbon mass fraction (CarbonMassFraction). Each part grows on its own HK11
- * timescale, so CF changes smoothly. (Before, one material was picked for the
- * whole grain with a hard CF >= 0.5 cut.)
+ * carbon mass fraction (CarbonMassFraction). Atoms accrete onto the whole grain
+ * surface, so both materials grow on the full grain mass, each on its own HK11
+ * timescale and weighted by its share of the gas phase:
  *
- *   M_C   = CF × M_dust
- *   M_sil = (1 - CF) × M_dust
- *   dM_C   = M_C   [ exp(3 f_mol dt / tau_C)   - 1 ]
- *   dM_sil = M_sil [ exp(3 f_mol dt / tau_sil) - 1 ]
+ *   w_C    = M_C,gas / (M_C,gas + M_sil,gas),  w_sil = 1 - w_C
+ *   dM_C   = M_dust w_C   [ exp(3 f_mol dt / tau_C)   - 1 ]
+ *   dM_sil = M_dust w_sil [ exp(3 f_mol dt / tau_sil) - 1 ]
+ *
+ * M_C,gas is the gas carbon and M_sil,gas the silicate its O, Mg, Si and Fe can
+ * make. A grain that has lost its carbon can regrow it from gas-phase carbon
+ * (v1.3.0; before, each material grew only on its own mass in the grain).
  *
  * f_mol = molecular (dense) gas fraction, where accretion happens. The factor 3
  * keeps the earlier radius law a_new = a exp(f_mol dt / tau), because M ∝ a^3.
@@ -5803,11 +5806,33 @@ void dust_grain_growth_subgrid(simparticles *Sp, int dust_idx, int gas_idx, doub
   tau_sil_yr  = std::max(1e6, std::min(5e9, tau_sil_yr));
   const double tau_carb = tau_carb_yr * SEC_PER_YEAR / dust_code_time_in_s();
   const double tau_sil = tau_sil_yr * SEC_PER_YEAR / dust_code_time_in_s();
+  // ── Which material the gas can supply ───────────────────────────────────────
+  // Atoms stick to the whole grain surface, whatever the grain is made of: carbon
+  // accretes onto silicate grains as well as onto carbonaceous ones (Bocchio et
+  // al. 2014; Jones et al. 2013). So both materials grow on the full grain mass,
+  // and the share of each is set by what is still in the gas phase: the gas
+  // carbon, and the silicate the gas can make (limited by its scarcest element).
+  // Before v1.3.0 each material grew only on its own mass in the grain, so carbon
+  // lost in supernova shocks could never regrow.
+  const double M_gas_now = Sp->P[gas_idx].getMass();
+  const double M_C_gas   = M_gas_now * std::max(0.0, (double)Sp->SphP[gas_idx].GasCarbonMassFraction);
+  const double M_sil_gas = M_gas_now * std::max(0.0,
+      std::min(std::min((double)Sp->SphP[gas_idx].GasOxygenMassFraction    / SIL_FRAC_O,
+                        (double)Sp->SphP[gas_idx].GasMagnesiumMassFraction / SIL_FRAC_MG),
+               std::min((double)Sp->SphP[gas_idx].GasSiliconMassFraction   / SIL_FRAC_SI,
+                        (double)Sp->SphP[gas_idx].GasIronMassFraction      / SIL_FRAC_FE)));
+  if(!(M_C_gas + M_sil_gas > 0.0)) {
+    failed_no_metals++;
+    return;
+  }
+  const double w_carb = M_C_gas / (M_C_gas + M_sil_gas);
+  const double w_sil  = 1.0 - w_carb;
   // ── Requested growth of each material, before any limit ─────────────────────
   // Old radius law a_new = a exp(f_mol dt / tau). Since M ∝ a^3, that means
-  // M_new / M_old = exp(3 f_mol dt / tau). Apply it to C and silicate separately.
-  double dm_carb_raw = M_carb_old * (exp(3.0 * f_mol * dt / tau_carb) - 1.0);
-  double dm_sil_raw = M_sil_old * (exp(3.0 * f_mol * dt / tau_sil) - 1.0);
+  // M_new / M_old = exp(3 f_mol dt / tau). Each material grows on the whole
+  // grain, weighted by its gas-phase share, so the total rate is unchanged.
+  double dm_carb_raw = M_dust * w_carb * (exp(3.0 * f_mol * dt / tau_carb) - 1.0);
+  double dm_sil_raw  = M_dust * w_sil  * (exp(3.0 * f_mol * dt / tau_sil)  - 1.0);
   if(!isfinite(dm_carb_raw) || dm_carb_raw < 0.0 ||
      !isfinite(dm_sil_raw)  || dm_sil_raw  < 0.0) {
     failed_bad_tau++;

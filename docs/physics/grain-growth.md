@@ -42,16 +42,29 @@ on `DustEnableClumping` ([Subgrid Clumping](subgrid-clumping.md)):
   star-forming gas, 0.5 for \(n_{\rm eff}>100\), 0.2 for \(n_{\rm eff}>10\),
   else 0.05, times 1.5 (capped at 1) for \(Z>0.01\).
 
-Carbonaceous and silicate components grow separately:
+Atoms stick to the whole grain surface, whatever the grain is made of, so
+carbon accretes onto silicate grains as well as onto carbonaceous ones
+(Jones et al. 2013; Bocchio et al. 2014). Both components therefore grow on
+the full grain mass, each weighted by its share of the gas phase:
 
 \[
-\Delta M_i = M_i
+\Delta M_i = M_{\rm dust}\,w_i
 \left[\exp\!\left(\frac{3 f_{\rm mol}\Delta t}{\tau_i}\right)-1\right],
+\qquad
+w_{\rm C}=\frac{M_{\rm C,gas}}{M_{\rm C,gas}+M_{\rm sil,gas}},\quad
+w_{\rm sil}=1-w_{\rm C},
 \]
 
-so growth evolves `CarbonMassFraction`. For a pure component this is
-\(a_{\rm new}=a\exp(f_{\rm mol}\Delta t/\tau_{\rm acc})\). The new radius is
-computed from the final total mass, \(a_{\rm new}=a\,(M_{\rm new}/M)^{1/3}\).
+where \(M_{\rm C,gas}\) is the gas particle's carbon mass and
+\(M_{\rm sil,gas}\) the silicate mass its O, Mg, Si and Fe can make (set by
+the scarcest of the four). Growth thus evolves `CarbonMassFraction` toward
+the composition of the gas phase, and a grain whose carbon was destroyed in
+supernova shocks can regrow it. (Before v1.3.0 each component grew only on
+its own mass, \(\Delta M_i \propto M_i\), so lost carbon could not return.)
+The total rate is the same as for a single component,
+\(a_{\rm new}=a\exp(f_{\rm mol}\Delta t/\tau_{\rm acc})\), up to the small
+difference between the two \(\tau_0\). The new radius is computed from the
+final total mass, \(a_{\rm new}=a\,(M_{\rm new}/M)^{1/3}\).
 
 Growth is bounded by
 
