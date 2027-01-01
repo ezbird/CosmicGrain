@@ -29,7 +29,7 @@ CosmicGrain uses the HK11 accretion timescale,
 where \(\tau_0=6.30\times10^7\) yr for silicate and \(5.59\times10^7\) yr for
 carbonaceous material, \(Z_\odot=0.02\), \(T=20\) K, \(S=0.3\), and
 \(\mathcal{C}_{\rm gr}\) is `DustGrowthCalibration`, a timescale multiplier
-(larger = slower; v1.2.0 default 1.12). \(\tau_{\rm acc}\) is clamped to
+(larger = slower; default 0.56, v1.2.0: 1.12). \(\tau_{\rm acc}\) is clamped to
 \([10^6, 5\times10^9]\) yr.
 
 The density \(n_{\rm H}\) and the molecular fraction \(f_{\rm mol}\) depend
@@ -123,7 +123,7 @@ from the mass actually removed. Growth that would leave
 | Parameter | Description |
 |-----------|-------------|
 | `DustEnableGrowth` | Enables or disables grain growth. |
-| `DustGrowthCalibration` | Timescale multiplier, larger = slower; default 1.12. |
+| `DustGrowthCalibration` | Timescale multiplier, larger = slower; default 0.56 (v1.2.0: 1.12). |
 | `DustEnableClumping` | Selects the dense-phase (2/3) or legacy (0/1) density and \(f_{\rm mol}\). |
 | `DustThermalSputteringTemp` | Gas temperature above which growth is off (default \(5\times10^5\) K). |
 | `DustMinGrainSize`, `DustMaxGrainSize` | Shared radius limits (nm). |

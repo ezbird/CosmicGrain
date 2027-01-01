@@ -91,7 +91,7 @@ estimate shared with coagulation, while the timescale's density factor uses
 the unclumped \(n_{\rm H}\). The D/G estimate is clamped to
 \([10^{-6},0.1]\). \(\mathcal{C}_{\rm sh}\) is
 `DustShatteringCalibration`, a timescale multiplier (larger = slower;
-default 0.10 since v1.3.0, giving \(\tau_{\rm sh}\approx5.4\) Myr at \(a=0.1\,\mu\)m,
+default 0.40 in v1.3.0, giving \(\tau_{\rm sh}\approx22\) Myr at \(a=0.1\,\mu\)m,
 D/G = 0.01, \(n_{\rm H}=1\,{\rm cm^{-3}}\)). \(f_{\rm diff}=1-f_{\rm dense}\)
 in modes 2/3 and 1 in modes 0/1. The timescale has a 1 Myr floor and, since
 v1.3.0, no upper cap (v1.2.0 capped it at 10 Gyr, which set a minimum
@@ -186,7 +186,7 @@ and the stochastic draw.
 | `DustEnableShattering` | Enables or disables shattering. |
 | `DustEnableClumping` | Selects the dense-phase (2/3, default 2) or legacy (0/1) gate. |
 | `DustCollisionDensityThresh` | Legacy modes 0/1 only: shattering is eligible at/below it and coagulation at/above it. |
-| `DustShatteringCalibration` | Timescale multiplier, larger = slower; default 0.10 (v1.2.0: 1.485, with the 10 Gyr cap). |
+| `DustShatteringCalibration` | Timescale multiplier, larger = slower; default 0.40 (v1.2.0: 1.485, with the 10 Gyr cap). |
 | `DustShatteringMach` | Turbulent Mach number \(\mathcal{M}\) in the grain-velocity gate; default 1. |
 | `DustShatteringFragmentSlope` | Slope \(q\) of the assumed fragment number distribution \(dN/da \propto a^{-q}\); default 3.3, finite and positive. |
 | `DustShatteringMaxFragmentFraction` | Upper fragment-radius limit as a fraction of the parent radius; default 0.80, strictly between 0 and 1. |

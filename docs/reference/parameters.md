@@ -90,10 +90,10 @@ larger = slower).
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `DustCoagulationCalibration` | 22.3 | Multiplier on the Trayford et al. Eq. 10 coagulation timescale; τ_co ≈ 1.36 Myr × value for a = 0.1 µm, D/G = 0.01, n = 100 cm⁻³ (≈ 30 Myr at the default) |
-| `DustShatteringCalibration` | 0.10 | Multiplier on the Trayford et al. Eq. 9 shattering timescale; τ_sh ≈ 54 Myr × value for a = 0.1 µm, D/G = 0.01, n_H = 1 cm⁻³ (≈ 5.4 Myr); 1 Myr floor, no upper cap |
+| `DustCoagulationCalibration` | 11.2 | Multiplier on the Trayford et al. Eq. 10 coagulation timescale; τ_co ≈ 1.36 Myr × value for a = 0.1 µm, D/G = 0.01, n = 100 cm⁻³ (≈ 15 Myr at the default; v1.2.0 used 22.3) |
+| `DustShatteringCalibration` | 0.40 | Multiplier on the Trayford et al. Eq. 9 shattering timescale; τ_sh ≈ 54 Myr × value for a = 0.1 µm, D/G = 0.01, n_H = 1 cm⁻³ (≈ 22 Myr); 1 Myr floor, no upper cap |
 | `DustShatteringMach` | 1 | Optional. Turbulent Mach number in the grain-velocity gate (Hirashita & Aoyama 2019 Eq. 18); the smallest radius that can shatter scales as M⁻³ |
-| `DustGrowthCalibration` | 1.12 | Multiplier on both HK11 accretion timescales (carbonaceous, silicate) |
+| `DustGrowthCalibration` | 0.56 | Multiplier on both HK11 accretion timescales (carbonaceous, silicate) |
 | `DustAstrationCalibration` | 1.0 | Optional. Astration removes m★ × local D/G × value, with D/G from dust and gas in the same sphere; 1 is physical |
 | `DustShatteringFragmentSlope` | 3.3 | Fragment slope q, dN/da ∝ a^−q |
 | `DustShatteringMaxFragmentFraction` | 0.80 | Optional. Largest fragment radius as a fraction of the parent radius |
