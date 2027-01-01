@@ -45,8 +45,8 @@ density and phase fraction depend on `DustEnableClumping`
   and coagulation runs only where \(n_{\rm eff}\ge\)
   `DustCollisionDensityThresh` and, for non-star-forming gas, \(T\le3000\) K.
 
-With the v1.2.0 default \(\mathcal{C}_{\rm co}=22.3\),
-\(\tau_{\rm co}\approx30\) Myr for \(a=0.1\,\mu\)m, D/G = 0.01,
+With the v1.3.0 default \(\mathcal{C}_{\rm co}=11.2\) (v1.2.0: 22.3),
+\(\tau_{\rm co}\approx15\) Myr for \(a=0.1\,\mu\)m, D/G = 0.01,
 \(n_{\rm dense}=100\,{\rm cm^{-3}}\) and \(f_{\rm dense}=1\).
 
 D/G is the dust mass over the gas mass inside the grain's association sphere
@@ -126,7 +126,7 @@ cleared when the grain has no valid association.
 | Parameter | Description |
 |-----------|-------------|
 | `DustEnableCoagulation` | Enables or disables coagulation. |
-| `DustCoagulationCalibration` | Timescale multiplier, larger = slower; v1.2.0 default 22.3. |
+| `DustCoagulationCalibration` | Timescale multiplier, larger = slower; default 11.2 (v1.2.0: 22.3). |
 | `DustEnableClumping` | Selects the dense-phase (2/3) or legacy (0/1) density model. |
 | `DustCollisionDensityThresh` | Minimum \(n_{\rm eff}\) for coagulation in modes 0/1 only (default 15 cm\(^{-3}\)). |
 | `DustMaxGrainSize` | Shared maximum grain radius (nm). |

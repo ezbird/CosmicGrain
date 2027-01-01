@@ -13,7 +13,7 @@ half-mass radius, so every run is measured at the same place), then reduces it t
                  and Hensley & Draine (2023) astrodust, per dex (0 = identical,
                  1 = no overlap)
   gsd_l1_base    the same distance to the baseline run's 5-20 kpc GSD
-  f_lt20nm       5-20 kpc dust mass fraction in grains < 20 nm (HD23 ~0.23)
+  f_lt20nm       5-20 kpc dust mass fraction in grains < 20 nm (HD23 0.145)
   a_med_nm       5-20 kpc mass-weighted median radius
   rv_median, av_median, n_rv_pix   face-on map (count >= 5, E(B-V) >= 0.03)
 
